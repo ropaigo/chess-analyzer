@@ -2,8 +2,8 @@
 // + Infinite Procedural Generative Courses & Guided Lessons
 
 import { Chess } from '../vendor/chess.mjs';
-import { OPENINGS_LIBRARY } from './openings_data.js';
-import { COURSES_LIBRARY } from './courses_data.js';
+import { OPENINGS_LIBRARY, getOpeningGuide } from './openings_data.js?v=2';
+import { COURSES_LIBRARY } from './courses_data.js?v=4';
 import { GENERATIVE_MODULES } from './generators.js';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
 import { uciToSan } from './classifier.js';
@@ -47,6 +47,7 @@ export class TrainerController {
     if (!this.progress.openings) this.progress.openings = {};
     if (!this.progress.lessons) this.progress.lessons = {};
     if (!this.progress.genWins) this.progress.genWins = {};
+    if (!this.progress.weakSpots) this.progress.weakSpots = {};
     if (!this.progress.botStats) this.progress.botStats = { wins: 0, draws: 0, losses: 0 };
 
     // Openings state
@@ -201,6 +202,12 @@ export class TrainerController {
       })
       .join('');
 
+    const weakList = Object.values(this.progress.weakSpots || {});
+    const spacedBtnHtml =
+      weakList.length > 0
+        ? `<button id="btn-start-spaced" class="btn-spaced-review">🎯 Repasar tus fallos (${weakList.length} ${weakList.length === 1 ? 'jugada' : 'jugadas'})</button>`
+        : '';
+
     this.openingsRoot.innerHTML = `
       <div class="trainer-header">
         <div>
@@ -208,6 +215,8 @@ export class TrainerController {
           <div class="trainer-sub">${OPENINGS_LIBRARY.length} líneas · ${masteredCount} dominadas</div>
         </div>
       </div>
+
+      ${spacedBtnHtml}
 
       <div class="mode-toggle-4">
         <button class="mode-seg ${this.drillMode === 'bot' ? 'active' : ''}" data-drill="bot">🤖 Bot</button>
@@ -279,6 +288,11 @@ export class TrainerController {
       };
     }
 
+    const btnStartSpaced = document.getElementById('btn-start-spaced');
+    if (btnStartSpaced) {
+      btnStartSpaced.onclick = () => this.startSpacedReview();
+    }
+
     const btnStartFlash = document.getElementById('btn-start-flash');
     if (btnStartFlash) {
       btnStartFlash.onclick = () => this.startOpeningFlash(filtered.length ? filtered : OPENINGS_LIBRARY);
@@ -302,6 +316,98 @@ export class TrainerController {
   // =========================================================================
   // OPENING QUICK-CHALLENGE (FLASHCARD PUZZLE MODE — random mid-opening positions!)
   // =========================================================================
+
+  _recordWeakSpot(op, stepIdx, fen, expected) {
+    if (!op || !expected) return;
+    if (!this.progress.weakSpots) this.progress.weakSpots = {};
+    const key = `${op.id}:${stepIdx}`;
+    this.progress.weakSpots[key] = {
+      key,
+      opId: op.id,
+      opName: op.name,
+      side: op.side,
+      stepIdx,
+      fen,
+      san: expected.san,
+      note: expected.note,
+      hitsNeeded: 2,
+    };
+    this._saveTrainerProgress();
+  }
+
+  startSpacedReview() {
+    this.clearTimers();
+    const spots = Object.values(this.progress.weakSpots || {});
+    if (spots.length === 0) {
+      this.session = null;
+      this.renderOpeningsCatalog();
+      return;
+    }
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+    const op = OPENINGS_LIBRARY.find((o) => o.id === spot.opId);
+    if (!op) {
+      delete this.progress.weakSpots[spot.key];
+      this._saveTrainerProgress();
+      this.startSpacedReview();
+      return;
+    }
+
+    const chess = new Chess();
+    let lastMove = null;
+    for (let i = 0; i < spot.stepIdx && i < op.steps.length; i++) {
+      lastMove = chess.move(op.steps[i].san);
+    }
+
+    this.session = {
+      kind: 'flash',
+      spacedMode: true,
+      spotKey: spot.key,
+      hitsNeeded: spot.hitsNeeded || 2,
+      pool: OPENINGS_LIBRARY,
+      item: op,
+      targetIdx: spot.stepIdx,
+      expected: op.steps[spot.stepIdx],
+      chess,
+      lastMove,
+      lastBadge: null,
+      hintLevel: 0,
+      failedThisSpot: false,
+      solved: false,
+      feedback: {
+        type: 'info',
+        title: `🎯 Repaso: ${op.name}`,
+        text: `Fallaste aquí antes. Clávala ${spot.hitsNeeded || 2} ${(spot.hitsNeeded || 2) === 1 ? 'vez' : 'veces'} seguidas sin pista para dominarla.`,
+      },
+    };
+
+    this.board.setFlipped(op.side === 'b');
+    this.onUpdatePlayerLabels?.(
+      op.side === 'b' ? 'Tú (Negras)' : 'Rival (Negras)',
+      op.side === 'w' ? 'Tú (Blancas)' : 'Rival (Blancas)',
+      `🎯 Repaso · ${op.name}`
+    );
+    this._renderFlashBoard(false);
+    this._renderActiveFlash();
+  }
+
+  _buildPlanCardHtml(op, defaultOpen = true) {
+    const g = getOpeningGuide(op);
+    if (!g) return '';
+    return `
+      <details class="plan-card" ${defaultOpen ? 'open' : ''}>
+        <summary class="plan-card-head">
+          <span>🗺️ Ficha y plan de ${op.name}</span>
+          <span class="plan-toggle-hint">Ver / Ocultar</span>
+        </summary>
+        <div class="plan-card-body">
+          <div class="plan-row"><strong>🎯 Objetivo:</strong> ${g.goal}</div>
+          <div class="plan-row"><strong>♟️ Piezas clave:</strong> ${g.setup}</div>
+          <div class="plan-row"><strong>💡 Plan medio juego:</strong> ${g.middlegame}</div>
+          <div class="plan-row plan-trap"><strong>🪤 Trampa / aviso:</strong> ${g.trap}</div>
+        </div>
+      </details>
+    `;
+  }
 
   startOpeningFlash(pool) {
     this.clearTimers();
@@ -396,7 +502,7 @@ export class TrainerController {
         <span class="eco-pill">🔥 Racha: ${this.flashStreak}</span>
       </div>
 
-      <div class="trainer-h1">⚡ Reto Rápido de Teoría</div>
+      <div class="trainer-h1">${s.spacedMode ? '🎯 Repaso de Fallos' : '⚡ Reto Rápido de Teoría'}</div>
       <div class="trainer-sub">${s.item.name} · ${s.item.side === 'w' ? '♔ Blancas' : '♚ Negras'}</div>
 
       <div class="coach-wrap">
@@ -432,8 +538,9 @@ export class TrainerController {
       this._renderActiveFlash();
     });
 
-    document.getElementById('btn-flash-skip')?.addEventListener('click', () => this.startOpeningFlash(s.pool));
-    document.getElementById('btn-flash-next')?.addEventListener('click', () => this.startOpeningFlash(s.pool));
+    const goNextFlash = () => (s.spacedMode ? this.startSpacedReview() : this.startOpeningFlash(s.pool));
+    document.getElementById('btn-flash-skip')?.addEventListener('click', goNextFlash);
+    document.getElementById('btn-flash-next')?.addEventListener('click', goNextFlash);
     document.getElementById('btn-flash-bot')?.addEventListener('click', () => {
       this.onSendToAnalyzer?.(s.chess.pgn(), {
         flipped: s.item.side === 'b',
@@ -465,10 +572,12 @@ export class TrainerController {
       this.flashStreak = 0;
       sounds.playError();
       this.board.flashSquare(played.to, 'err');
+      s.failedThisSpot = true;
+      this._recordWeakSpot(s.item, s.targetIdx, s.chess.fen(), s.expected);
       s.feedback = {
         type: 'wrong',
         title: `${played.san} no es la jugada clave`,
-        text: `En ${s.item.name} buscamos otra continuación teórica. Prueba de nuevo o pulsa «💡 Pista».`,
+        text: `En ${s.item.name} buscamos otra continuación teórica. Se ha guardado en «🎯 Repasar tus fallos».`,
       };
       this._renderFlashBoard(false);
       this._renderActiveFlash();
@@ -479,15 +588,29 @@ export class TrainerController {
     s.solved = true;
     s.lastMove = mv;
     s.lastBadge = { square: mv.to, id: 'brilliant', label: '¡Exacto!' };
+    const usedHint = s.hintLevel > 0;
     s.hintLevel = 0;
     this.flashStreak++;
     sounds.playComplete();
+
+    let spacedMsg = '';
+    if (s.spacedMode && s.spotKey && this.progress.weakSpots?.[s.spotKey]) {
+      if (!s.failedThisSpot && !usedHint) {
+        this.progress.weakSpots[s.spotKey].hitsNeeded--;
+        if (this.progress.weakSpots[s.spotKey].hitsNeeded <= 0) {
+          delete this.progress.weakSpots[s.spotKey];
+          spacedMsg = ' ✅ ¡Fallo superado y eliminado de tu lista!';
+        } else {
+          spacedMsg = ` (Te falta ${this.progress.weakSpots[s.spotKey].hitsNeeded} acierto más para dominarla).`;
+        }
+      }
+    }
     this._saveTrainerProgress();
 
     s.feedback = {
       type: 'done',
       title: `¡Clavado! ${mv.san}`,
-      text: s.expected.note,
+      text: `${s.expected.note}${spacedMsg}`,
     };
     this._renderFlashBoard(false);
     this.board.flashSquare(mv.to, 'ok');
@@ -599,6 +722,8 @@ export class TrainerController {
           <p class="coach-text">${s.lastFeedback.text}</p>
         </div>
       </div>
+
+      ${s.revealed ? this._buildPlanCardHtml(op, false) : ''}
 
       <div class="drill-moves-box">
         <div class="block-label"><span>Partida actual</span></div>
@@ -973,6 +1098,14 @@ export class TrainerController {
           <span>Errores: ${s.mistakes}</span>
         </div>
       </div>
+
+      ${this._buildPlanCardHtml(op, this.drillMode === 'guided' && s.stepIdx <= 2)}
+
+      ${
+        this.drillMode === 'guided' && !s.completed && s.chess.turn() === op.side && op.steps[s.stepIdx]
+          ? `<div class="guided-why-box"><strong>🧭 Siguiente jugada (${op.steps[s.stepIdx].san}):</strong> ${op.steps[s.stepIdx].note}</div>`
+          : ''
+      }
 
       <div class="coach-wrap">
         ${COACH_AVATAR_SVG}
@@ -1562,12 +1695,15 @@ export class TrainerController {
       s.mistakes++;
       sounds.playError();
       this.board.flashSquare(played.to, 'err');
+      if (s.kind === 'opening') {
+        this._recordWeakSpot(s.item, s.stepIdx, s.chess.fen(), expected);
+      }
       s.lastFeedback = {
         type: 'wrong',
         title: `${played.san} no es la jugada de la línea`,
         text:
           s.kind === 'opening'
-            ? `En ${s.item.name} buscamos otra jugada aquí. Inténtalo de nuevo o pulsa «💡 Ver pista».`
+            ? `En ${s.item.name} buscamos otra jugada aquí (guardada en «🎯 Repasar tus fallos»). Inténtalo de nuevo o pulsa «💡 Ver pista».`
             : `No es la solución exacta de este ejercicio. Inténtalo de nuevo o pulsa «💡 Pista».`,
       };
       this._renderSessionBoard({
@@ -1703,7 +1839,14 @@ export class TrainerController {
     if (s.kind === 'opening' && this.drillMode === 'guided' && !s.completed) {
       const exp = this._getNextExpectedMoveObj();
       if (exp) {
-        arrows.push({ from: exp.from, to: exp.to, color: '#81b64c', opacity: 0.85, width: 17 });
+        arrows.push({ from: exp.from, to: exp.to, color: '#81b64c', opacity: 0.88, width: 17 });
+      }
+      const guide = getOpeningGuide(s.item);
+      if (guide?.keyArrows?.length) {
+        for (const ka of guide.keyArrows) {
+          if (exp && ka.from === exp.from && ka.to === exp.to) continue;
+          arrows.push({ from: ka.from, to: ka.to, color: '#f7c631', opacity: 0.55, width: 13 });
+        }
       }
     }
 

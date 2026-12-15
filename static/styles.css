@@ -3400,3 +3400,96 @@ body {
   color: #ffffff;
   border-color: var(--green);
 }
+
+/* ===================================================
+   OPENING VISUAL PLAN CARD, WHY-BOX & SPACED REVIEW
+   =================================================== */
+.btn-spaced-review {
+  width: 100%;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #92400e;
+  transition: filter 0.14s, transform 0.08s;
+}
+
+.btn-spaced-review:hover {
+  filter: brightness(1.08);
+}
+
+.plan-card {
+  background: var(--panel-deep);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.plan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+  cursor: pointer;
+  list-style: none;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.plan-card-head::-webkit-details-marker {
+  display: none;
+}
+
+.plan-toggle-hint {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--green);
+  flex-shrink: 0;
+}
+
+.plan-card-body {
+  padding: 8px 11px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.plan-row {
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--text-soft);
+}
+
+.plan-row strong {
+  color: #ffffff;
+}
+
+.plan-trap {
+  background: rgba(245, 158, 11, 0.12);
+  border-left: 3px solid #f59e0b;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: #fde68a;
+}
+
+.guided-why-box {
+  background: rgba(129, 182, 76, 0.14);
+  border: 1px solid rgba(129, 182, 76, 0.4);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.42;
+  color: #d9f5b8;
+}
+
+.guided-why-box strong {
+  color: #ffffff;
+}

@@ -1,13 +1,13 @@
-// Interactive Chess Courses & Playable Lessons in Spanish
+// Interactive Chess Courses & Playable Lessons in Spanish (6 Courses, 25 Deep Lessons, 600 → 1600 ELO)
 // Each lesson has a verified legal FEN, player color, Coach explanation, and step-by-step interactive solution.
 
 export const COURSES_LIBRARY = [
   {
     id: 'fundamentos',
     title: 'Fundamentos de la Apertura',
-    level: 'Principiante',
+    level: '600 – 900 ELO',
     icon: '🏰',
-    description: 'Domina las 3 reglas de oro de cualquier apertura: centro, desarrollo y seguridad del rey.',
+    description: 'Domina las 4 reglas de oro: centro, desarrollo rápido, seguridad del rey y castigar ataques prematuros.',
     lessons: [
       {
         id: 'fund-1',
@@ -18,8 +18,8 @@ export const COURSES_LIBRARY = [
         hint: 'Saca tu caballo del flanco de rey hacia el centro (f3).',
         steps: [
           { san: 'Nf3', note: '¡Exacto! Nf3 desarrolla una pieza hacia el centro, ataca e5 y despeja el camino para enrocar.' },
-          { san: 'Nc6', note: 'Las negras defienden e5.' },
-          { san: 'Bc4', note: '¡Genial! Ahora sacas el alfil apuntando a f7 y quedas listo para enrocar en la siguiente jugada.' },
+          { san: 'Nc6', note: 'Las negras defienden e5 desarrollando su caballo.' },
+          { san: 'Bc4', note: '¡Genial! Ahora sacas el alfil apuntando al punto débil f7 y quedas listo para enrocar en la siguiente jugada.' },
         ],
       },
       {
@@ -48,14 +48,27 @@ export const COURSES_LIBRARY = [
           { san: 'Nf6', note: '¡Excelente! Bloqueas la columna f desarrollando tu segundo caballo. Las negras quedan mejor.' },
         ],
       },
+      {
+        id: 'fund-4',
+        title: '4. Conectar las torres y activar todo el ejército',
+        fen: 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7',
+        side: 'w',
+        intro: 'En la apertura no basta con sacar dos piezas: debes completar el desarrollo para que tus dos torres se comuniquen en la primera fila. Desarrolla tu alfil de c1 clavando el caballo de f6.',
+        hint: 'Lleva el alfil de c1 a g5 para clavar el caballo de f6 contra la dama.',
+        steps: [
+          { san: 'Bg5', note: '¡Brillante! Desarrollas tu última pieza menor con clavada sobre f6.' },
+          { san: 'h6', note: 'Las negras preguntan a tu alfil.' },
+          { san: 'Bh4', note: '¡Mantienes la clavada! Ahora solo falta mover la dama (por ejemplo Qd2) para conectar ambas torres.' },
+        ],
+      },
     ],
   },
   {
     id: 'tactica',
     title: 'Táctica Esencial',
-    level: 'Principiante / Intermedio',
+    level: '700 – 1300 ELO',
     icon: '⚔️',
-    description: 'Entrena los motivos tácticos que deciden el 80% de las partidas: dobles, clavadas y ataques descubiertos.',
+    description: 'Entrena los motivos tácticos que deciden el 80 % de las partidas: dobles, clavadas, descubiertos y desviaciones.',
     lessons: [
       {
         id: 'tac-1',
@@ -105,14 +118,40 @@ export const COURSES_LIBRARY = [
           { san: 'Nxa8', note: '¡Ganas una torre limpia!' },
         ],
       },
+      {
+        id: 'tac-5',
+        title: '5. Clavada absoluta sobre la Dama',
+        fen: '4k3/ppp2ppp/8/4q3/8/8/PPP2PPP/3Q1RK1 w - - 0 1',
+        side: 'w',
+        intro: 'Cuando una pieza valiosa está delante de su rey en una columna abierta, la clavada absoluta la inmoviliza por completo.',
+        hint: 'Trae tu torre de f1 a e1 para clavar la dama negra contra su rey.',
+        steps: [
+          { san: 'Re1', note: '¡Clavada absoluta! La dama negra no puede apartarse porque dejaría a su rey en jaque.' },
+          { san: 'Qxe1+', note: 'Lo máximo que pueden sacar las negras es tu torre.' },
+          { san: 'Qxe1+', note: '¡Ganas la dama por una torre y la partida!' },
+        ],
+      },
+      {
+        id: 'tac-6',
+        title: '6. Ataque descubierto con jaque',
+        fen: '3qk2r/pp3ppp/8/4B3/8/8/PPP2PPP/4R1K1 w k - 0 1',
+        side: 'w',
+        intro: 'Tu alfil de e5 tapa la columna de tu torre hacia el rey negro. Al apartar el alfil atacando la dama, das jaque descubierto imparable.',
+        hint: 'Mueve el alfil de e5 a c7 atacando la dama en d8 mientras la torre da jaque.',
+        steps: [
+          { san: 'Bc7+', note: '¡Ataque descubierto letal! La torre da jaque al rey en e8 y el alfil ataca la dama en d8.' },
+          { san: 'Qe7', note: 'Las negras intentan tapar el jaque con la dama.' },
+          { san: 'Rxe7+', note: '¡Capturas la dama gratis y arrasas la posición!' },
+        ],
+      },
     ],
   },
   {
     id: 'mates',
     title: 'Patrones de Jaque Mate',
-    level: 'Intermedio',
+    level: '800 – 1500 ELO',
     icon: '👑',
-    description: 'Reconoce al instante los remates más famosos para no dejar escapar ninguna victoria.',
+    description: 'Reconoce al instante los 5 remates más famosos para no dejar escapar ninguna victoria.',
     lessons: [
       {
         id: 'mate-1',
@@ -137,8 +176,34 @@ export const COURSES_LIBRARY = [
         ],
       },
       {
+        id: 'mate-4',
+        title: '3. Mate de Anastasia (Caballo + Torre)',
+        fen: '5r1k/1b2Nppp/8/7Q/8/4R3/5PPP/6K1 w - - 0 1',
+        side: 'w',
+        intro: 'Tu caballo en e7 quita las casillas de escape g8 y g6 al rey negro. Sacrifica la dama en h7 para abrir la columna h a tu torre.',
+        hint: 'Sacrifica la dama capturando en h7 (Qxh7+).',
+        steps: [
+          { san: 'Qxh7+', note: '¡Sacrificio de atracción! El rey negro está obligado a capturar en h7.' },
+          { san: 'Kxh7', note: 'Única jugada legal.' },
+          { san: 'Rh3#', note: '¡Mate de Anastasia! El caballo de e7 sella la columna g.' },
+        ],
+      },
+      {
+        id: 'mate-5',
+        title: '4. Mate de Boden (Dos Alfiles cruzados)',
+        fen: '2kr3r/pp1n1ppp/2p5/8/1b3B2/2NB1Q2/PPP2PPP/R4RK1 w - - 0 1',
+        side: 'w',
+        intro: 'El alfil de f4 ya corta la casilla b8. Si despejas la diagonal a6-c8 con un sacrificio de dama, tu otro alfil da mate.',
+        hint: 'Sacrifica la dama en c6 (Qxc6+).',
+        steps: [
+          { san: 'Qxc6+', note: '¡Sacrificio brillante! Obligas al peón b7 a abrir la diagonal a6-c8.' },
+          { san: 'bxc6', note: 'Única jugada legal.' },
+          { san: 'Ba6#', note: '¡Mate de Boden! Los dos alfiles se cruzan como tijeras sobre el rey.' },
+        ],
+      },
+      {
         id: 'mate-3',
-        title: '3. Mate de la coz (Dama + Caballo)',
+        title: '5. Mate de la coz (Dama + Caballo)',
         fen: '5rk1/6pp/8/6N1/8/8/5Q2/6K1 w - - 0 1',
         side: 'w',
         intro: 'Uno de los patrones más famosos del ajedrez: usa la dama y el caballo para forzar al rey negro a encerrarse con su propia torre.',
@@ -158,11 +223,96 @@ export const COURSES_LIBRARY = [
     ],
   },
   {
+    id: 'estrategia',
+    title: 'Estrategia y Medio Juego',
+    level: '900 – 1500 ELO',
+    icon: '🧠',
+    description: 'Aprende a crear planes cuando no hay táctica inmediata: puestos avanzados, columnas abiertas y rupturas.',
+    lessons: [
+      {
+        id: 'est-1',
+        title: '1. El Puesto Avanzado de Caballo (Outpost)',
+        fen: 'r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2N1PN2/PP2BPPP/R2Q1RK1 w - - 0 10',
+        side: 'w',
+        intro: 'Un "puesto avanzado" es una casilla en campo rival que ningún peón enemigo puede expulsar. Prepara el control de e5 colocando tu caballo en esa casilla central dominante.',
+        hint: 'Salta con el caballo de f3 a e5.',
+        steps: [
+          { san: 'Ne5', note: '¡Excelente! Un caballo en e5 apoyado por peones controla 8 casillas clave y ahoga la posición negra.' },
+          { san: 'Nxe5', note: 'Si el rival intenta eliminarlo...' },
+          { san: 'dxe5', note: '¡Recapturas expulsando al caballo de f6 y ganando un enorme espacio en el flanco de rey!' },
+        ],
+      },
+      {
+        id: 'est-2',
+        title: '2. Invadir la séptima fila con la Torre',
+        fen: '4r1k1/pp3pp1/2p4p/8/8/7P/PP3PP1/3R2K1 w - - 0 1',
+        side: 'w',
+        intro: 'Ya tienes aire en h3 para tu rey y la columna d completamente abierta. Invade la séptima fila para paralizar los peones rivales.',
+        hint: 'Lleva tu torre de d1 hasta d7 atacando b7.',
+        steps: [
+          { san: 'Rd7', note: '¡Invasión de libro! Una torre en la séptima fila paraliza la defensa rival y amenaza caer sobre b7 y f7.' },
+          { san: 'Rb8', note: 'Las negras quedan atadas a la defensa pasiva de b7.' },
+          { san: 'Kf1', note: '¡Perfecto! Con la torre rival pasiva, activas tu rey hacia el centro para ganar el final.' },
+        ],
+      },
+      {
+        id: 'est-3',
+        title: '3. Ruptura de peón para abrir líneas',
+        fen: 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQ1RK1 w - - 0 7',
+        side: 'w',
+        intro: 'Cuando tu rey ya está seguro y tienes el centro preparado con c3, la ruptura d4 ataca el centro negro y el alfil de c5 ganando espacio e iniciativa.',
+        hint: 'Empuja el peón central d3 a d4.',
+        steps: [
+          { san: 'd4', note: '¡Ruptura central perfecta! Atacas el alfil de c5 y abres líneas para todas tus piezas.' },
+          { san: 'exd4', note: 'Las negras capturan en d4.' },
+          { san: 'cxd4', note: '¡Consigues un centro de peones ideal (d4 + e4) atacando el alfil de c5 con ganancia de tiempo!' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ataque-rey',
+    title: 'Ataque al Rey Enrocado',
+    level: '1000 – 1600 ELO',
+    icon: '🔥',
+    description: 'Domina los sacrificios clásicos contra el enroque corto: el Sacrificio Griego Bxh7+ y la desviación de defensores.',
+    lessons: [
+      {
+        id: 'ata-1',
+        title: '1. El Sacrificio Griego (Bxh7+)',
+        fen: 'r1bq1rk1/pppnnppp/4p3/3pP3/3P4/3B1N2/PPP2PPP/R1BQK2R w KQ - 0 8',
+        side: 'w',
+        intro: '¡El patrón de ataque más famoso de club! Cuando el caballo negro NO está en f6, tu peón e5 impide defender h7, tu caballo salta a g5 y tu dama entra en h5. Empieza sacrificando el alfil en h7.',
+        hint: 'Sacrifica el alfil de d3 en h7 (Bxh7+).',
+        steps: [
+          { san: 'Bxh7+', note: '¡¡Sacrificio Griego!! Arrancas la cobertura del rey negro.' },
+          { san: 'Kxh7', note: 'Las negras aceptan el alfil.' },
+          { san: 'Ng5+', note: '¡Jaque de caballo! El rey negro queda expuesto en campo abierto.' },
+          { san: 'Kg8', note: 'Si el rey vuelve a g8...' },
+          { san: 'Qh5', note: '¡Amenazas Qh7# imparable! Las negras tendrán que entregar material para sobrevivir.' },
+        ],
+      },
+      {
+        id: 'ata-2',
+        title: '2. Desviar y clavar a la Torre defensora',
+        fen: '5rk1/5ppp/8/8/2B5/5Q2/5PPP/4R1K1 w - - 0 1',
+        side: 'w',
+        intro: 'La torre negra en f8 defiende la octava fila contra Re8#. Desvíala con un sacrificio de dama en f7 para que quede clavada por tu alfil de c4.',
+        hint: 'Captura en f7 con tu dama (Qxf7+).',
+        steps: [
+          { san: 'Qxf7+', note: '¡Desviación brillante! El rey no puede capturar por el alfil en c4, así que la torre queda obligada a comer en f7.' },
+          { san: 'Rxf7', note: 'La torre acepta la dama, pero queda clavada contra su propio rey.' },
+          { san: 'Re8#', note: '¡Jaque mate! La torre en f7 no puede volver a f8 por la clavada del alfil.' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'finales',
     title: 'Finales Imprescindibles',
-    level: 'Intermedio / Avanzado',
+    level: '900 – 1600 ELO',
     icon: '🏁',
-    description: 'Aprende a convertir ventajas en finales de peones y torres sin ahogar al rival.',
+    description: 'Aprende a convertir ventajas en finales de peones y torres sin ahogar al rival, y a salvar posiciones inferiores.',
     lessons: [
       {
         id: 'fin-1',
@@ -170,11 +320,11 @@ export const COURSES_LIBRARY = [
         fen: '4k3/8/4K3/4P3/8/8/8/8 w - - 0 1',
         side: 'w',
         intro: 'El peón está en e5 y tu rey delante en e6. Si juegas e6 ahora son tablas. ¿Qué jugada mantiene el control y fuerza al rey negro a ceder paso?',
-        hint: 'Mueve tu rey a d6 o f6 para flanquear al rey negro cuando se aparte.',
+        hint: 'Mueve tu rey a d6 para flanquear al rey negro cuando se aparte.',
         steps: [
           { san: 'Kd6', note: '¡Muy bien! Dejas paso al peón y controlas e7 y c7. Las blancas ganan el final.' },
           { san: 'Kd8', note: 'Las negras intentan mantener la oposición.' },
-          { san: 'e6', note: '¡Ahora sí avanzas el peón con jaque o controlando e7!' },
+          { san: 'e6', note: '¡Ahora sí avanzas el peón controlando e7!' },
           { san: 'Ke8', note: 'El rey negro retrocede.' },
           { san: 'e7', note: 'Coronación imparable: tras Kf7 Kd7 el peón corona.' },
         ],
@@ -184,8 +334,8 @@ export const COURSES_LIBRARY = [
         title: '2. Coronar con Rey delante del peón',
         fen: '8/8/8/3k4/8/3K4/3P4/8 w - - 0 1',
         side: 'w',
-        intro: 'Regla de oro de finales de peones: lleva siempre tu rey POR DELANTE del peón. Avanza tu rey a e3 o c3, no empujes el peón aún.',
-        hint: 'Lleva el rey a e3 (o c3) para luchar por las casillas clave delante del peón.',
+        intro: 'Regla de oro de finales de peones: lleva siempre tu rey POR DELANTE del peón. Avanza tu rey a e3, no empujes el peón aún.',
+        hint: 'Lleva el rey a e3 para luchar por las casillas clave delante del peón.',
         steps: [
           { san: 'Ke3', note: '¡Correcto! Mantienes la iniciativa del rey sin bloquear ni debilitar el peón.' },
           { san: 'Ke5', note: 'Las negras intentan bloquear.' },
@@ -198,11 +348,22 @@ export const COURSES_LIBRARY = [
         fen: '4k3/8/8/8/8/8/R7/1R4K1 w - - 0 1',
         side: 'w',
         intro: 'Con dos torres, alterna jaques fila por fila empujando al rey enemigo hacia el borde. Empieza cortándole la fila 7.',
-        hint: 'Lleva la torre de b1 hasta b7 (o a7) para cortar al rey en la octava fila.',
+        hint: 'Lleva la torre de b1 hasta b7 para cortar al rey en la octava fila.',
         steps: [
           { san: 'Rb7', note: '¡Perfecto! Cortas al rey en la última fila. Ahora no puede bajar.' },
           { san: 'Kd8', note: 'El rey negro se desplaza en la octava fila.' },
           { san: 'Ra8#', note: '¡Jaque mate de la escalera! Limpio, rápido y sin riesgo de ahogado.' },
+        ],
+      },
+      {
+        id: 'fin-4',
+        title: '4. Oposición defensiva para salvar tablas',
+        fen: '8/4k3/8/3K4/3P4/8/8/8 b - - 0 1',
+        side: 'b',
+        intro: 'Con un peón de menos en un final de reyes, puedes salvar medio punto si tomas la oposición directa frente al rey enemigo.',
+        hint: 'Coloca tu rey justo delante del rey blanco en d7 (una casilla de por medio).',
+        steps: [
+          { san: 'Kd7', note: '¡Oposición directa perfecta! Impides que el rey blanco avance a c6 o e6 y aseguras las tablas.' },
         ],
       },
     ],

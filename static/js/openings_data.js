@@ -510,3 +510,122 @@ export const OPENINGS_LIBRARY = [
     ],
   },
 ];
+
+// Rich Visual Strategy Guides, Ideal Piece Setup, Middlegame Plans, Typical Traps & Key Arrows
+export const OPENING_GUIDES = {
+  'italiana-giuoco': {
+    goal: 'Dominar el centro con c3 + d4 y apuntar al punto débil f7.',
+    setup: 'Alfil en c4 · Caballos en f3 y c3 · Enroque corto · Ruptura d4.',
+    middlegame: 'Abre la columna e o d para tus torres y maniobra el caballo de b1 → d2 → f1 → g3 hacia el rey negro.',
+    trap: 'Si las negras juegan 3...Nd4?! buscando trampa, NO comas e5 gratis (Qxg2 gana torre): simplemente come Nxd4.',
+    keyArrows: [{ from: 'c4', to: 'f7' }, { from: 'c3', to: 'd4' }],
+  },
+  'italiana-fried-liver': {
+    goal: 'Castigar el punto f7 antes de que las negras enroquen.',
+    setup: 'Alfil c4 + Caballo g5 sobre f7 · Dama entra por f3.',
+    middlegame: 'Mantén al rey negro atrapado en el centro abriendo líneas con d4 y desarrollando rápido con Nc3 y O-O.',
+    trap: 'Tras 5...Nxd5?, 6.Nxf7! Kxf7 7.Qf3+ clava al caballo en d5 y destroza el rey negro.',
+    keyArrows: [{ from: 'c4', to: 'f7' }, { from: 'g5', to: 'f7' }],
+  },
+  'gambito-evans': {
+    goal: 'Entregar el peón b4 para ganar 2 tiempos de desarrollo y construir un centro arrollador.',
+    setup: 'Peones en c3 + d4 · Alfil c4 · Enroque rápido y Dama b3.',
+    middlegame: 'Ataca sin pausa sobre f7 y la columna e antes de que el rival logre coordinar sus piezas.',
+    trap: 'Si las negras se ponen codiciosas con ...Bxb4 c3 Ba5 d4 exd4 O-O dxc3?, 9.Qb3! apunta a f7 y b7 a la vez.',
+    keyArrows: [{ from: 'c4', to: 'f7' }, { from: 'b4', to: 'c5' }],
+  },
+  'ruy-lopez': {
+    goal: 'Presionar de forma duradera el centro negro (e5) a través del caballo de c6.',
+    setup: 'Alfil en b5→a4→b3 · Enroque corto · Re1 + c3 + d4.',
+    middlegame: 'Maniobra típica Nb1-d2-f1-g3 y ruptura central d4 o ataque en el flanco de rey.',
+    trap: 'Si tras O-O las negras comen 5...Nxe4, no entres en pánico: 6.d4 o 6.Re1 recuperan el peón con enorme iniciativa.',
+    keyArrows: [{ from: 'b5', to: 'c6' }, { from: 'f3', to: 'e5' }],
+  },
+  'escocesa': {
+    goal: 'Abrir el centro en la jugada 3 (d4) para conseguir juego abierto y activo de inmediato.',
+    setup: 'Caballo en d4 · Alfiles activos en c4/e3 · Enroque corto o largo.',
+    middlegame: 'Aprovecha el espacio extra en el centro para lanzar un ataque rápido antes de que las negras consoliden.',
+    trap: 'Si las negras juegan 4...Qh4?! queriendo comer e4, 5.Nc3 Bb4 6.Be2 Qxe4 7.Nb5! amenaza Nxc7+ ganando la torre.',
+    keyArrows: [{ from: 'd4', to: 'e5' }],
+  },
+  'londres': {
+    goal: 'Construir una pirámide de peones indestructible (c3-d4-e3) con el alfil fuera en f4.',
+    setup: 'Alfil f4 · Peones c3-d4-e3 · Caballos f3 y d2 · Alfil d3.',
+    middlegame: 'Instala tu caballo en el puesto avanzado e5 y lanza un ataque directo al enroque negro (h4-h5 o Qh5).',
+    trap: 'Si las negras sacan la dama a b6 pronto, muchas veces Nb5 amenaza Nc7+ ganando la torre de a8.',
+    keyArrows: [{ from: 'f4', to: 'c7' }, { from: 'f3', to: 'e5' }],
+  },
+  'gambito-dama': {
+    goal: 'Atacar el peón central negro de d5 con c4 para dominar el centro con mayoría.',
+    setup: 'Peones d4 + c4 · Caballos c3 y f3 · Alfil g5 clavando f6.',
+    middlegame: 'Presiona la columna c semiabierta y ataca el flanco de dama con minoría de peones (b4-b5).',
+    trap: 'Si las negras intentan aferrarse al peón con 2...dxc4 3.e3 b5? 4.a4 c6 5.axb5 cxb5?? 6.Qf3! gana la torre de a8.',
+    keyArrows: [{ from: 'c4', to: 'd5' }, { from: 'c1', to: 'g5' }],
+  },
+  'viena': {
+    goal: 'Preparar la ruptura agresiva f4 sin bloquear tu peón f con el caballo.',
+    setup: 'Caballo c3 · Alfil c4 · Ruptura f4 para abrir la columna f tras enrocar.',
+    middlegame: 'Tras O-O, tu torre de f1 dispara directamente sobre f7 junto con el alfil de c4.',
+    trap: 'Contra 2...Nf6 3.f4 d5 4.fxe5 Nxe4, tienes ataque fulminante con Nf3 y d3.',
+    keyArrows: [{ from: 'f2', to: 'f4' }, { from: 'c4', to: 'f7' }],
+  },
+  'siciliana-najdorf': {
+    goal: 'Luchar por la victoria con Negras creando desequilibrio asimétrico desde la jugada 1.',
+    setup: 'Peones c5 + d6 + a6 + e5 · Alfil e7/b7 · Torres en c8.',
+    middlegame: 'Contraataca en la columna c semiabierta (Rc8) y rompe en el centro con ...d5 cuando las blancas se descuiden.',
+    trap: 'El truco ...a6 controla b5 impidiendo que el caballo y alfil blancos invadan tu flanco de dama.',
+    keyArrows: [{ from: 'c5', to: 'd4' }, { from: 'a6', to: 'b5' }],
+  },
+  'siciliana-dragon': {
+    goal: 'Convertir tu alfil de g7 en un láser imparable sobre toda la gran diagonal h8-a1.',
+    setup: 'Fianchetto g6 + Bg7 · Enroque corto · Torre a c8.',
+    middlegame: 'Ataca el enroque largo blanco con ...Rc8, ...Qa5 y sacrificios típicos de calidad ...Rxc3!',
+    trap: 'Vigila el ataque yugoslavo (Be3 + Qd2 + Bh6): responde siempre rápido con ...Rc8 y ...Ne5-c4.',
+    keyArrows: [{ from: 'g7', to: 'b2' }],
+  },
+  'caro-kann': {
+    goal: 'Construir una estructura ultrassólida con d5 sacando tu alfil de casillas claras fuera de la cadena.',
+    setup: 'Peones c6 + d5 + e6 · Alfil f5/g4 · Caballos d7 y f6.',
+    middlegame: 'Tu estructura de peones es superior en el final; rompe en el centro con ...c5 en el momento oportuno.',
+    trap: '¡Cuidado con el mate ahogado! Si la dama blanca está en e2 y juegas ...Ngf6?? sin cubrir d6, ¡Nd6# es mate en 1!',
+    keyArrows: [{ from: 'c6', to: 'd5' }, { from: 'c8', to: 'f5' }],
+  },
+  'francesa': {
+    goal: 'Atacar la base de la cadena de peones blanca (d4) con ...c5 y ...Nc6.',
+    setup: 'Peones e6 + d5 + c5 · Caballo c6 · Dama b6 presionando d4 y b2.',
+    middlegame: 'Destruye el centro blanco con ...c5 y ...f6; tu objetivo es derrumbar d4.',
+    trap: 'Si las blancas juegan 3.e5, ¡nunca olvides la ruptura inmediata 3...c5! para atacar d4.',
+    keyArrows: [{ from: 'c5', to: 'd4' }, { from: 'd8', to: 'b6' }],
+  },
+  'escandinava': {
+    goal: 'Cuestionar e4 en la jugada 1 para sacar a tu rival de su preparación habitual.',
+    setup: 'Dama a a5 (o d6) · Peones c6 + e6 · Alfil f5/g4 · Enroque corto o largo.',
+    middlegame: 'Estructura muy parecida a la Caro-Kann pero sin el peón d rival: desarrollo rápido y presión sobre d4.',
+    trap: 'Tras 2.exd5 Qxd5 3.Nc3 Qa5, tu peón c6 siempre le da casilla de escape a tu dama en c7.',
+    keyArrows: [{ from: 'd5', to: 'e4' }],
+  },
+  'india-rey': {
+    goal: 'Dejar que las blancas ocupen el centro para luego volar su enroque con un ataque brutal en el flanco de rey.',
+    setup: 'Fianchetto g6 + Bg7 · Enroque corto · Ruptura ...e5 y luego ...f5.',
+    middlegame: 'Cierra el centro y lanza una avalancha de peones (...f5-f4-g5-g4) directa contra el rey blanco.',
+    trap: 'Si las blancas cierran con d5, tu contraataque en el flanco de rey con ...Ne8 y ...f5 es rapidísimo.',
+    keyArrows: [{ from: 'g7', to: 'd4' }, { from: 'f7', to: 'f5' }],
+  },
+};
+
+export function getOpeningGuide(op) {
+  if (!op) return null;
+  if (OPENING_GUIDES[op.id]) return OPENING_GUIDES[op.id];
+  const isWhite = op.side === 'w';
+  return {
+    goal: op.summary || 'Desarrollar piezas con armonía y luchar por el control del centro.',
+    setup: isWhite
+      ? 'Control central · Desarrollo rápido de caballos y alfiles · Enroque pronto.'
+      : 'Igualar el centro · Coordinar piezas menores · Poner el rey a salvo y contraatacar.',
+    middlegame: isWhite
+      ? 'Conecta tus torres, busca una columna abierta y prepara una ruptura central en el momento justo.'
+      : 'Busca tu ruptura liberadora (como ...c5, ...d5 o ...e5) para activar tus piezas y tomar la iniciativa.',
+    trap: 'Evita mover dos veces la misma pieza antes de completar el desarrollo y vigila siempre los puntos f7/f2.',
+    keyArrows: [],
+  };
+}

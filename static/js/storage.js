@@ -2,8 +2,8 @@
 
 import { CLASSIFICATIONS } from './classifier.js?v=6';
 import { getClassificationIconSvg } from './icons.js';
-import { OPENINGS_LIBRARY } from './openings_data.js';
-import { COURSES_LIBRARY } from './courses_data.js';
+import { OPENINGS_LIBRARY } from './openings_data.js?v=2';
+import { COURSES_LIBRARY } from './courses_data.js?v=4';
 import { GENERATIVE_MODULES } from './generators.js';
 
 const LOCAL_KEY = 'sf19_persistent_memory_v1';
@@ -30,6 +30,7 @@ function defaultState() {
       openings: {},
       lessons: {},
       genWins: {},
+      weakSpots: {},
       botStats: { wins: 0, draws: 0, losses: 0 },
     },
     puzzles: {
@@ -59,6 +60,7 @@ function mergeDeep(base, incoming) {
       openings: { ...base.trainer.openings, ...(incoming.trainer.openings || {}) },
       lessons: { ...base.trainer.lessons, ...(incoming.trainer.lessons || {}) },
       genWins: { ...base.trainer.genWins, ...(incoming.trainer.genWins || {}) },
+      weakSpots: { ...(base.trainer.weakSpots || {}), ...(incoming.trainer.weakSpots || {}) },
       botStats: { ...base.trainer.botStats, ...(incoming.trainer.botStats || {}) },
     };
   }

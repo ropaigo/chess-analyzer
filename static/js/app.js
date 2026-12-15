@@ -13,9 +13,9 @@ import { ChessBoardUI } from './board.js?v=4';
 import { EvalGraph } from './graph.js';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
 import { sounds } from './sounds.js?v=2';
-import { TrainerController } from './trainer.js?v=5';
-import { PuzzlesController } from './puzzles.js?v=3';
-import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=4';
+import { TrainerController } from './trainer.js?v=8';
+import { PuzzlesController } from './puzzles.js?v=6';
+import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=7';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 

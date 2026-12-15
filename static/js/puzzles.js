@@ -2,7 +2,7 @@
 // Features: ELO Rating, Streak, 2-Step Hints, Ver Solución animation, Marathon (3 lives), & Stockfish 19 handoff.
 
 import { Chess } from '../vendor/chess.mjs';
-import { PUZZLE_CATEGORIES, PUZZLES_LIBRARY } from './puzzles_data.js?v=3';
+import { PUZZLE_CATEGORIES, PUZZLES_LIBRARY } from './puzzles_data.js?v=6';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
 import { sounds } from './sounds.js';
 
@@ -95,15 +95,31 @@ export class PuzzlesController {
     this.startPuzzle(chosen);
   }
 
+  _shuffleArray(arr) {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
   startMarathon() {
     this.clearTimers();
-    // Sort all puzzles from lowest rating to highest with slight shuffle inside tiers
-    const sorted = [...PUZZLES_LIBRARY].sort((a, b) => a.rating - b.rating + (Math.random() * 140 - 70));
+    // True Fisher-Yates shuffle inside progressive ELO bands (600→850, 850→1100, 1100→1350, 1350+)
+    // so every Rush run is completely varied & fresh while keeping progressive difficulty!
+    const bands = [
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating < 850)),
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 850 && p.rating < 1100)),
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 1100 && p.rating < 1350)),
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 1350)),
+    ];
+    const queue = bands.flat();
     this.marathon = {
       active: true,
       lives: 3,
       score: 0,
-      queue: sorted,
+      queue,
       idx: 0,
       ended: false,
     };
@@ -175,10 +191,10 @@ export class PuzzlesController {
     const expClone = new Chess(s.chess.fen());
     const expMove = expClone.move(expectedSan);
 
-    // Also accept any immediate checkmate if the puzzle ends in mate!
-    const isAltMate = expectedSan.endsWith('#') && played.san.endsWith('#');
+    // Always accept ANY legal move that delivers immediate checkmate!
+    const isImmediateMate = clone.isCheckmate();
     const isCorrect =
-      isAltMate ||
+      isImmediateMate ||
       (expMove &&
         played.from === expMove.from &&
         played.to === expMove.to &&
@@ -224,7 +240,7 @@ export class PuzzlesController {
     s.hintLevel = 0;
     this.board.setHintSquare(null);
 
-    if (s.stepIdx >= s.puzzle.solution.length) {
+    if (s.stepIdx >= s.puzzle.solution.length || s.chess.isCheckmate()) {
       this._markPuzzleSolved();
       return;
     }
