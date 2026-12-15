@@ -1,0 +1,30 @@
+{
+  "name": "Stockfish 19 — Chess Analyzer",
+  "short_name": "Stockfish 19",
+  "description": "Analizador de partidas con Stockfish 19, Puzles, Aperturas, Cursos e Historial.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#262522",
+  "theme_color": "#262522",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

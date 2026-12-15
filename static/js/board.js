@@ -1,0 +1,547 @@
+// Interactive SVG Chessboard with click-to-move, drag-and-drop, legal moves, arrows, and classification badges.
+
+import { PIECE_SVG } from './pieces.js?v=4';
+import { getClassificationIconSvg } from './icons.js';
+
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+export class ChessBoardUI {
+  constructor(containerEl, { onUserMove, onSquareSelect } = {}) {
+    this.container = containerEl;
+    this.onUserMove = onUserMove;
+    this.onSquareSelect = onSquareSelect;
+
+    this.flipped = false;
+    this.selectedSquare = null;
+    this.legalTargets = [];
+    this.chess = null;
+    this.lastMove = null;
+    this.badge = null; // { square, symbol, color, label }
+    this.arrows = []; // Engine arrows: [{ from, to, color, opacity, width }]
+    this.userArrows = []; // Right-click drawn arrows
+    this.userHighlights = new Map(); // Right-click highlighted squares: sq -> color
+    this.hintSquare = null; // 2-step hint: golden glow on piece to move
+    this.flashInfo = null; // { square, type: 'ok' | 'err' }
+    this.dragState = null;
+    this.rightDrag = null;
+
+    this._buildDOM();
+    this._bindEvents();
+  }
+
+  _buildDOM() {
+    this.container.innerHTML = '';
+    this.container.classList.add('chessboard-wrap');
+
+    this.gridEl = document.createElement('div');
+    this.gridEl.className = 'chessboard-grid';
+    this.container.appendChild(this.gridEl);
+
+    this.arrowSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.arrowSvg.setAttribute('viewBox', '0 0 800 800');
+    this.arrowSvg.classList.add('board-arrows-svg');
+    this.container.appendChild(this.arrowSvg);
+
+    this.promoOverlay = document.createElement('div');
+    this.promoOverlay.className = 'promo-overlay hidden';
+    this.container.appendChild(this.promoOverlay);
+
+    this.squares = {};
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const sq = document.createElement('div');
+        sq.className = 'square';
+        sq.dataset.row = String(r);
+        sq.dataset.col = String(f);
+        this.gridEl.appendChild(sq);
+      }
+    }
+  }
+
+  _rcToSquare(row, col) {
+    const r = this.flipped ? 7 - row : row;
+    const f = this.flipped ? 7 - col : col;
+    return FILES[f] + RANKS[r];
+  }
+
+  _squareToCenter(square) {
+    const f = FILES.indexOf(square[0]);
+    const r = RANKS.indexOf(square[1]);
+    const col = this.flipped ? 7 - f : f;
+    const row = this.flipped ? 7 - r : r;
+    return { x: col * 100 + 50, y: row * 100 + 50 };
+  }
+
+  setFlipped(flipped) {
+    this.flipped = !!flipped;
+    this.render();
+  }
+
+  toggleFlip() {
+    this.flipped = !this.flipped;
+    this.render();
+  }
+
+  setArrows(arrows) {
+    this.arrows = arrows || [];
+    this._renderArrows();
+  }
+
+  setState(chessInstance, { lastMove = null, badge = null, arrows = null, animate = false, hintSquare = null } = {}) {
+    this.chess = chessInstance;
+    this.lastMove = lastMove;
+    this.badge = badge;
+    this.hintSquare = hintSquare;
+    if (arrows !== null) this.arrows = arrows;
+    this.selectedSquare = null;
+    this.legalTargets = [];
+    this.userArrows = [];
+    this.userHighlights.clear();
+    this.rightDrag = null;
+    this.render();
+    if (animate && lastMove && lastMove.from && lastMove.to) {
+      this._animateMove(lastMove);
+    }
+  }
+
+  setHintSquare(square) {
+    this.hintSquare = square || null;
+    this.render();
+  }
+
+  flashSquare(square, type = 'ok') {
+    if (!square) return;
+    const sqEl = this.gridEl.querySelector(`.square[data-square="${square}"]`);
+    if (!sqEl) return;
+    const cls = type === 'err' ? 'sq-flash-err' : 'sq-flash-ok';
+    sqEl.classList.remove('sq-flash-ok', 'sq-flash-err');
+    void sqEl.offsetWidth;
+    sqEl.classList.add(cls);
+    setTimeout(() => sqEl.classList.remove(cls), 520);
+  }
+
+  _animateMove(move) {
+    this._glidePiece(move.from, move.to);
+    // Also glide the rook on castling!
+    if (move.flags && (move.flags.includes('k') || move.flags.includes('q'))) {
+      const rank = move.color === 'w' ? '1' : '8';
+      if (move.flags.includes('k')) this._glidePiece(`h${rank}`, `f${rank}`);
+      else this._glidePiece(`a${rank}`, `d${rank}`);
+    }
+  }
+
+  _glidePiece(fromSq, toSq) {
+    const fromEl = this.gridEl.querySelector(`.square[data-square="${fromSq}"]`);
+    const toEl = this.gridEl.querySelector(`.square[data-square="${toSq}"]`);
+    const pieceEl = toEl?.querySelector('.piece');
+    if (!fromEl || !toEl || !pieceEl) return;
+
+    const fromRect = fromEl.getBoundingClientRect();
+    const toRect = toEl.getBoundingClientRect();
+    const dx = fromRect.left - toRect.left;
+    const dy = fromRect.top - toRect.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+
+    pieceEl.style.transition = 'none';
+    pieceEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    pieceEl.style.zIndex = '12';
+    // Force reflow so browser registers starting transform
+    pieceEl.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      pieceEl.style.transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
+      pieceEl.style.transform = 'translate(0, 0)';
+      setTimeout(() => {
+        pieceEl.style.zIndex = '';
+      }, 320);
+    });
+  }
+
+  clearUserAnnotations() {
+    if (this.userArrows.length === 0 && this.userHighlights.size === 0) return;
+    this.userArrows = [];
+    this.userHighlights.clear();
+    this.render();
+  }
+
+  render() {
+    if (!this.chess) return;
+    const board = this.chess.board();
+    const inCheck = this.chess.inCheck();
+    const turn = this.chess.turn();
+
+    const children = this.gridEl.children;
+    let idx = 0;
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const sqEl = children[idx++];
+        const boardR = this.flipped ? 7 - row : row;
+        const boardF = this.flipped ? 7 - col : col;
+        const sqName = FILES[boardF] + RANKS[boardR];
+        const isLight = (boardR + boardF) % 2 === 0;
+        const piece = board[boardR][boardF];
+
+        sqEl.dataset.square = sqName;
+        sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
+        sqEl.style.boxShadow = '';
+
+        const userHighlightColor = this.userHighlights.get(sqName);
+        if (userHighlightColor) {
+          sqEl.style.boxShadow = `inset 0 0 0 100px ${userHighlightColor}`;
+        }
+
+        if (this.lastMove && (this.lastMove.from === sqName || this.lastMove.to === sqName)) {
+          sqEl.classList.add('last-move');
+        }
+        if (this.selectedSquare === sqName) {
+          sqEl.classList.add('selected');
+        }
+        if (this.hintSquare === sqName) {
+          sqEl.classList.add('hint-glow');
+        }
+        if (inCheck && piece && piece.type === 'k' && piece.color === turn) {
+          sqEl.classList.add('in-check');
+        }
+
+        const isLegalTarget = this.legalTargets.some((m) => m.to === sqName);
+        if (isLegalTarget) {
+          sqEl.classList.add(piece ? 'legal-capture' : 'legal-move');
+        }
+
+        let html = '';
+
+        // Coordinates on left edge and bottom edge
+        if (col === 0) {
+          html += `<span class="coord coord-rank">${RANKS[boardR]}</span>`;
+        }
+        if (row === 7) {
+          html += `<span class="coord coord-file">${FILES[boardF]}</span>`;
+        }
+
+        if (piece) {
+          const key = piece.color + piece.type.toUpperCase();
+          html += `<div class="piece" data-piece="${key}">${PIECE_SVG[key] || ''}</div>`;
+        }
+
+        if (this.badge && this.badge.square === sqName) {
+          html += `<div class="move-badge-svg" title="${this.badge.label}">${getClassificationIconSvg(this.badge.id, 24)}</div>`;
+        }
+
+        sqEl.innerHTML = html;
+      }
+    }
+
+    this._renderArrows();
+  }
+
+  _renderArrows() {
+    this.arrowSvg.innerHTML = '';
+
+    const allArrows = [
+      ...(this.arrows || []),
+      ...this.userArrows,
+    ];
+
+    if (this.rightDrag && this.rightDrag.from && this.rightDrag.current && this.rightDrag.from !== this.rightDrag.current) {
+      allArrows.push({
+        from: this.rightDrag.from,
+        to: this.rightDrag.current,
+        color: this.rightDrag.color,
+        opacity: 0.72,
+        width: 17,
+      });
+    }
+
+    if (allArrows.length === 0) return;
+
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    this.arrowSvg.appendChild(defs);
+
+    allArrows.forEach((arrow, i) => {
+      if (!arrow.from || !arrow.to || arrow.from === arrow.to) return;
+      const p1 = this._squareToCenter(arrow.from);
+      const p2 = this._squareToCenter(arrow.to);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) return;
+
+      const color = arrow.color || '#81b64c';
+      const opacity = arrow.opacity ?? 0.82;
+      const strokeW = arrow.width || 16;
+
+      const markerId = `arrowhead-${i}`;
+      const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+      marker.setAttribute('id', markerId);
+      marker.setAttribute('markerWidth', '3.6');
+      marker.setAttribute('markerHeight', '3.6');
+      marker.setAttribute('refX', '1.7');
+      marker.setAttribute('refY', '1.8');
+      marker.setAttribute('orient', 'auto');
+
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      poly.setAttribute('points', '0 0, 3.4 1.8, 0 3.6');
+      poly.setAttribute('fill', color);
+      marker.appendChild(poly);
+      defs.appendChild(marker);
+
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('opacity', String(opacity));
+
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+      const isKnightJump =
+        (Math.round(absDx) === 100 && Math.round(absDy) === 200) ||
+        (Math.round(absDx) === 200 && Math.round(absDy) === 100);
+
+      if (isKnightJump) {
+        // Exact Chess.com L-shaped Knight arrow (2 squares along longer axis, crisp 90° bend, 1 square into target)
+        let startX, startY, cornerX, cornerY, endX, endY;
+        if (Math.round(absDy) === 200) {
+          const sy = Math.sign(dy);
+          const sx = Math.sign(dx);
+          startX = p1.x;
+          startY = p1.y + sy * 20;
+          cornerX = p1.x;
+          cornerY = p2.y;
+          endX = p2.x - sx * 28;
+          endY = p2.y;
+        } else {
+          const sx = Math.sign(dx);
+          const sy = Math.sign(dy);
+          startX = p1.x + sx * 20;
+          startY = p1.y;
+          cornerX = p2.x;
+          cornerY = p1.y;
+          endX = p2.x;
+          endY = p2.y - sy * 28;
+        }
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M ${startX} ${startY} L ${cornerX} ${cornerY} L ${endX} ${endY}`);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', color);
+        path.setAttribute('stroke-width', String(strokeW));
+        path.setAttribute('stroke-linecap', 'butt');
+        path.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute('marker-end', `url(#${markerId})`);
+        g.appendChild(path);
+      } else {
+        // Clean straight arrow
+        const ux = dx / len;
+        const uy = dy / len;
+        const startX = p1.x + ux * 18;
+        const startY = p1.y + uy * 18;
+        const endX = p2.x - ux * 28;
+        const endY = p2.y - uy * 28;
+
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', String(startX));
+        line.setAttribute('y1', String(startY));
+        line.setAttribute('x2', String(endX));
+        line.setAttribute('y2', String(endY));
+        line.setAttribute('stroke', color);
+        line.setAttribute('stroke-width', String(strokeW));
+        line.setAttribute('stroke-linecap', 'butt');
+        line.setAttribute('marker-end', `url(#${markerId})`);
+        g.appendChild(line);
+      }
+
+      this.arrowSvg.appendChild(g);
+    });
+  }
+
+  _pickRightClickColors(e) {
+    if (e.shiftKey) return { arrow: '#81b64c', highlight: 'rgba(129, 182, 76, 0.72)' };
+    if (e.altKey) return { arrow: '#5c8bb0', highlight: 'rgba(92, 139, 176, 0.72)' };
+    if (e.ctrlKey || e.metaKey) return { arrow: '#f7c631', highlight: 'rgba(247, 198, 49, 0.72)' };
+    return { arrow: '#f59e0b', highlight: 'rgba(235, 97, 80, 0.78)' };
+  }
+
+  _bindEvents() {
+    this.container.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    this.gridEl.addEventListener('pointerdown', (e) => {
+      if (!this.chess) return;
+      const sqEl = e.target.closest('.square');
+      if (!sqEl) return;
+      const sq = sqEl.dataset.square;
+      if (!sq) return;
+
+      // Right-click: start drawing arrow or highlighting square (Chess.com style)
+      if (e.button === 2) {
+        const colors = this._pickRightClickColors(e);
+        this.rightDrag = {
+          from: sq,
+          current: sq,
+          color: colors.arrow,
+          highlight: colors.highlight,
+        };
+        return;
+      }
+
+      if (e.button !== 0) return;
+
+      // Left-click clears user-drawn arrows & highlights (exact Chess.com behavior)
+      if (this.userArrows.length > 0 || this.userHighlights.size > 0) {
+        this.userArrows = [];
+        this.userHighlights.clear();
+        this.render();
+      }
+
+      // If clicking a legal destination for currently selected square, execute move
+      if (this.selectedSquare && this.legalTargets.some((m) => m.to === sq)) {
+        this._tryMove(this.selectedSquare, sq);
+        return;
+      }
+
+      const piece = this.chess.get(sq);
+      if (piece && piece.color === this.chess.turn()) {
+        this.selectedSquare = sq;
+        this.legalTargets = this.chess.moves({ square: sq, verbose: true });
+        this.render();
+
+        // Start drag
+        const pieceKey = piece.color + piece.type.toUpperCase();
+        const ghost = document.createElement('div');
+        ghost.className = 'drag-ghost';
+        ghost.innerHTML = PIECE_SVG[pieceKey] || '';
+        const rect = sqEl.getBoundingClientRect();
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        ghost.style.left = `${e.clientX - rect.width / 2}px`;
+        ghost.style.top = `${e.clientY - rect.height / 2}px`;
+        document.body.appendChild(ghost);
+
+        this.dragState = {
+          from: sq,
+          ghost,
+          startX: e.clientX,
+          startY: e.clientY,
+          moved: false,
+        };
+      } else {
+        this.selectedSquare = null;
+        this.legalTargets = [];
+        this.render();
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (this.rightDrag) {
+        const elUnder = document.elementFromPoint(e.clientX, e.clientY);
+        const sq = elUnder?.closest?.('.square')?.dataset?.square;
+        if (sq && sq !== this.rightDrag.current) {
+          this.rightDrag.current = sq;
+          this._renderArrows();
+        }
+        return;
+      }
+      if (!this.dragState) return;
+      const dx = Math.abs(e.clientX - this.dragState.startX);
+      const dy = Math.abs(e.clientY - this.dragState.startY);
+      if (dx > 4 || dy > 4) this.dragState.moved = true;
+      const w = parseFloat(this.dragState.ghost.style.width) || 60;
+      const h = parseFloat(this.dragState.ghost.style.height) || 60;
+      this.dragState.ghost.style.left = `${e.clientX - w / 2}px`;
+      this.dragState.ghost.style.top = `${e.clientY - h / 2}px`;
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.button === 2 && this.rightDrag) {
+        const { from, color, highlight } = this.rightDrag;
+        this.rightDrag = null;
+        const elUnder = document.elementFromPoint(e.clientX, e.clientY);
+        const to = elUnder?.closest?.('.square')?.dataset?.square || from;
+
+        if (to === from) {
+          // Toggle square highlight
+          if (this.userHighlights.get(from) === highlight) {
+            this.userHighlights.delete(from);
+          } else {
+            this.userHighlights.set(from, highlight);
+          }
+          this.render();
+        } else {
+          // Toggle arrow (from -> to)
+          const idx = this.userArrows.findIndex((a) => a.from === from && a.to === to);
+          if (idx >= 0) {
+            this.userArrows.splice(idx, 1);
+          } else {
+            this.userArrows.push({ from, to, color, opacity: 0.86, width: 17 });
+          }
+          this._renderArrows();
+        }
+        return;
+      }
+
+      if (!this.dragState) return;
+      const { from, ghost, moved } = this.dragState;
+      ghost.remove();
+      this.dragState = null;
+
+      if (!moved) return; // keep selected for click-to-move
+
+      const elUnder = document.elementFromPoint(e.clientX, e.clientY);
+      const sqEl = elUnder?.closest?.('.square');
+      const to = sqEl?.dataset?.square;
+      if (to && to !== from && this.legalTargets.some((m) => m.to === to)) {
+        this._tryMove(from, to);
+      }
+    });
+  }
+
+  _tryMove(from, to) {
+    const matching = this.legalTargets.filter((m) => m.from === from && m.to === to);
+    if (matching.length === 0) return;
+
+    const needsPromotion = matching.some((m) => m.flags.includes('p'));
+    if (needsPromotion) {
+      this._showPromotionPicker(this.chess.turn(), (promo) => {
+        this.selectedSquare = null;
+        this.legalTargets = [];
+        if (this.onUserMove) this.onUserMove({ from, to, promotion: promo });
+      });
+    } else {
+      this.selectedSquare = null;
+      this.legalTargets = [];
+      if (this.onUserMove) this.onUserMove({ from, to });
+    }
+  }
+
+  _showPromotionPicker(color, onPick) {
+    const choices = ['q', 'r', 'b', 'n'];
+    this.promoOverlay.innerHTML = `
+      <div class="promo-box">
+        <div class="promo-title">Coronar a:</div>
+        <div class="promo-pieces">
+          ${choices
+            .map(
+              (p) =>
+                `<button class="promo-btn" data-promo="${p}">${PIECE_SVG[color + p.toUpperCase()]}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+    this.promoOverlay.classList.remove('hidden');
+
+    const cleanup = () => {
+      this.promoOverlay.classList.add('hidden');
+      this.promoOverlay.innerHTML = '';
+    };
+
+    this.promoOverlay.onclick = (e) => {
+      const btn = e.target.closest('.promo-btn');
+      if (btn) {
+        const promo = btn.dataset.promo;
+        cleanup();
+        onPick(promo);
+      } else if (e.target === this.promoOverlay) {
+        cleanup();
+      }
+    };
+  }
+}
