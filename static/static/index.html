@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Stockfish 19" />
+  <meta name="theme-color" content="#262522" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <title>Stockfish 19 — Revisión de Partidas</title>
+  <link rel="stylesheet" href="./styles.css?v=36" />
+</head>
+<body data-board-theme="classic">
+  <!-- Mobile / iPad Portrait Compact Top Bar (hidden on desktop) -->
+  <header class="mobile-topbar">
+    <div class="mobile-brand">
+      <div class="brand-logo mobile-brand-logo" aria-hidden="true">♞</div>
+      <span class="brand-name">Stockfish</span>
+      <span class="brand-ver">19</span>
+      <span id="mobile-engine-dot" class="engine-dot mobile-engine-dot" title="Estado de Stockfish 19"></span>
+    </div>
+    <div class="mobile-top-actions">
+      <button id="btn-mobile-import" class="mobile-top-btn green" title="Importar partida">📥 Importar</button>
+      <button id="btn-mobile-bot" class="mobile-top-btn" title="Bot Stockfish 19">🤖</button>
+      <button id="btn-mobile-devices" class="mobile-top-btn" title="Instalar en Móvil / iPad y Copia">📱</button>
+      <button id="btn-mobile-settings" class="mobile-top-btn" title="Ajustes">⚙</button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- Left Vertical Navigation Rail (Exact Chess.com Desktop Style) -->
+    <aside class="left-rail" aria-label="Navegación principal">
+      <div class="rail-top">
+        <div class="rail-brand">
+          <div class="brand-logo" aria-hidden="true">♞</div>
+          <div class="rail-brand-text">
+            <span class="brand-name">Stockfish</span>
+            <span class="brand-ver">19</span>
+          </div>
+        </div>
+
+        <nav class="rail-nav">
+          <button class="main-nav-btn rail-item active" data-app-mode="analyzer">
+            <span class="rail-ico">📊</span>
+            <span class="rail-lbl">Analizador</span>
+          </button>
+          <button class="main-nav-btn rail-item" data-app-mode="puzzles">
+            <span class="rail-ico">🧩</span>
+            <span class="rail-lbl">Puzles</span>
+          </button>
+          <button class="main-nav-btn rail-item" data-app-mode="openings">
+            <span class="rail-ico">📖</span>
+            <span class="rail-lbl">Aperturas</span>
+          </button>
+          <button class="main-nav-btn rail-item" data-app-mode="courses">
+            <span class="rail-ico">🎓</span>
+            <span class="rail-lbl">Cursos</span>
+          </button>
+          <button class="main-nav-btn rail-item" data-app-mode="stats">
+            <span class="rail-ico">📈</span>
+            <span class="rail-lbl">Estadísticas</span>
+          </button>
+        </nav>
+
+        <div class="rail-divider"></div>
+
+        <div class="rail-actions">
+          <button id="btn-import" class="rail-cta-green">
+            <span>📥</span><span>Importar</span>
+          </button>
+          <button id="btn-new-game" class="rail-item" title="Nueva partida vacía">
+            <span class="rail-ico">↺</span>
+            <span class="rail-lbl">Nueva partida</span>
+          </button>
+
+          <!-- Global Bot Trigger (popover lives at body root so it works on mobile & desktop) -->
+          <div class="global-bot-wrap">
+            <button id="btn-global-bot" class="rail-item btn-bot-pill" title="Configurar o activar el Bot en cualquier modo">
+              <span class="bot-pill-dot"></span>
+              <span id="global-bot-label" class="rail-lbl">Bot: OFF</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom of Left Rail: Mobile/iPad Sync + Settings + Engine Status -->
+      <div class="rail-bottom">
+        <button id="btn-devices-rail" class="rail-item" title="Abrir en Móvil / iPad y sincronizar memoria">
+          <span class="rail-ico">📱</span>
+          <span class="rail-lbl">Móvil / iPad</span>
+        </button>
+
+        <div class="settings-pop-wrap">
+          <button id="btn-settings-pop" class="rail-item" title="Ajustes de motor y tablero">
+            <span class="rail-ico">⚙</span>
+            <span class="rail-lbl">Ajustes</span>
+          </button>
+        </div>
+
+        <div id="engine-pill" class="rail-engine" data-state="loading" title="Estado de Stockfish 19">
+          <span class="engine-dot"></span>
+          <div class="rail-engine-text">
+            <div id="engine-text" class="rail-engine-main">Cargando...</div>
+            <div id="engine-meta" class="engine-meta"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Chess.com-style Two-Column Studio -->
+    <main class="studio">
+      <!-- Center Column: Board + Eval Bar + Players -->
+      <section class="board-col">
+        <div class="player-strip" id="top-player-strip">
+          <div class="player-id">
+            <div class="player-avatar dark" id="top-player-avatar">♚</div>
+            <div class="player-info">
+              <span id="top-player-name" class="player-name">Negras</span>
+              <span id="top-player-mat" class="player-mat"></span>
+            </div>
+          </div>
+          <span id="top-player-acc" class="acc-pill dark hidden"></span>
+        </div>
+
+        <div class="board-stage">
+          <div class="eval-bar" title="Evaluación de Stockfish 19">
+            <span id="eval-score-top" class="eval-score eval-score-top"></span>
+            <div id="eval-bar-white" class="eval-bar-white"></div>
+            <span id="eval-score-bottom" class="eval-score eval-score-bottom">0.0</span>
+          </div>
+          <div id="chessboard"></div>
+        </div>
+
+        <div class="player-strip" id="bottom-player-strip">
+          <div class="player-id">
+            <div class="player-avatar light" id="bottom-player-avatar">♔</div>
+            <div class="player-info">
+              <span id="bottom-player-name" class="player-name">Blancas</span>
+              <span id="bottom-player-mat" class="player-mat"></span>
+            </div>
+          </div>
+          <span id="bottom-player-acc" class="acc-pill light hidden"></span>
+        </div>
+
+        <div class="board-footer">
+          <div id="opening-tag" class="opening-pill hidden"></div>
+          <div class="board-tools">
+            <button id="btn-sound" class="tool-btn active" title="Sonido de piezas">🔊</button>
+            <button id="btn-visual-mode" class="tool-btn active" title="Análisis Visual Épico (colores, flechas tácticas y animaciones)">✨ Visual</button>
+            <button id="btn-eval-bar-toggle" class="tool-btn active" title="Mostrar / ocultar barra de evaluación">📊 Barra</button>
+            <button id="btn-arrows" class="tool-btn active" title="Flechas de Stockfish">↗ Flechas</button>
+            <button id="btn-flip" class="tool-btn" title="Girar tablero (F)">⇅ Girar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Chess.com Game Review / Puzzles / Openings / Courses / Stats -->
+      <aside class="sidebar">
+        <!-- MODE 1: ANALYZER -->
+        <div id="view-analyzer" class="sidebar-mode-view">
+          <div class="sidebar-tabs">
+            <button class="sidebar-tab active" data-side-tab="review">Revisión</button>
+            <button class="sidebar-tab" data-side-tab="analysis">Análisis y Jugadas</button>
+          </div>
+
+          <div class="sidebar-body">
+            <div class="cta-block">
+              <button id="btn-analyze-game" class="btn-review-cta">
+                <span>⚡ Analizar partida completa</span>
+              </button>
+              <div id="analysis-progress-wrap" class="progress-wrap hidden">
+                <div class="progress-track">
+                  <div id="analysis-progress-fill" class="progress-fill"></div>
+                </div>
+                <div class="progress-row">
+                  <span id="analysis-progress-text">Analizando...</span>
+                  <button id="btn-cancel-analysis" class="btn-stop">Detener</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="explore-banner" class="explore-banner hidden">
+              <span>🔍 Explorando variante en vivo</span>
+              <button id="btn-restore-game" class="btn-restore">↩ Volver a la partida</button>
+            </div>
+
+            <div id="coach-card" class="coach-wrap"></div>
+
+            <!-- TAB 1: REVISIÓN -->
+            <div id="side-tab-review" class="side-tab-content">
+              <div class="section-block">
+                <div id="eval-graph"></div>
+              </div>
+
+              <div id="game-summary" class="summary-block hidden"></div>
+
+              <div id="review-empty-hint" class="review-hint">
+                Importa una partida o mueve piezas en el tablero y pulsa <strong>Analizar partida completa</strong> para obtener el informe de precisión y errores.
+              </div>
+            </div>
+
+            <!-- TAB 2: ANÁLISIS Y JUGADAS -->
+            <div id="side-tab-analysis" class="side-tab-content hidden">
+              <div class="section-block">
+                <div class="block-label">
+                  <span>Mejores líneas (Stockfish 19)</span>
+                  <span class="block-hint">Clic para jugar</span>
+                </div>
+                <div id="pv-lines" class="pv-lines"></div>
+              </div>
+
+              <div class="section-block moves-section">
+                <div class="block-label"><span>Jugadas</span></div>
+                <div id="move-list" class="move-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Key-Move Jump Bar -->
+          <div id="key-move-bar" class="key-move-bar hidden">
+            <button id="btn-prev-key" class="key-nav-prev" title="Momento clave anterior (P)">←</button>
+            <button id="btn-next-key" class="key-nav-next" title="Siguiente momento clave (N)">
+              <span id="next-key-label">Siguiente momento clave →</span>
+              <span id="key-move-counter" class="key-counter"></span>
+            </button>
+          </div>
+
+          <!-- Sticky Playback Footer -->
+          <div class="playback-footer">
+            <button id="btn-first" class="play-btn" title="Inicio (Home)">|&lt;</button>
+            <button id="btn-prev" class="play-btn" title="Anterior (←)">&lt;</button>
+            <button id="btn-play" class="play-btn play-main" title="Reproducir / Pausar (Espacio)">▶</button>
+            <button id="btn-next" class="play-btn" title="Siguiente (→)">&gt;</button>
+            <button id="btn-last" class="play-btn" title="Final (End)">&gt;|</button>
+          </div>
+        </div>
+
+        <!-- MODE 1.5: PUZLES -->
+        <div id="view-puzzles" class="sidebar-mode-view trainer-scroll hidden"></div>
+
+        <!-- MODE 2: APERTURAS Y DEFENSAS -->
+        <div id="view-openings" class="sidebar-mode-view trainer-scroll hidden"></div>
+
+        <!-- MODE 3: CURSOS -->
+        <div id="view-courses" class="sidebar-mode-view trainer-scroll hidden"></div>
+
+        <!-- MODE 4: ESTADÍSTICAS -->
+        <div id="view-stats" class="sidebar-mode-view trainer-scroll hidden"></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Import Modal -->
+  <div id="import-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Importar partida o posición</div>
+        <button id="btn-close-modal" class="modal-close">✕</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-tab="pgn">PGN / Jugadas / FEN</button>
+        <button class="modal-tab" data-tab="chesscom">Chess.com</button>
+        <button class="modal-tab" data-tab="lichess">Lichess</button>
+      </div>
+
+      <div id="tab-pgn" class="tab-panel">
+        <label class="field-label">Pega un PGN, lista de jugadas (en inglés o español: 1. e4 e5 2. Cf3 Cc6) o un FEN:</label>
+        <textarea id="pgn-input" class="input-area" placeholder="Ejemplo: 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6..."></textarea>
+
+        <div class="samples-label">Partidas de ejemplo rápidas:</div>
+        <div class="samples-row">
+          <button class="sample-chip" data-sample="opera">Partida de la Ópera (Morphy)</button>
+          <button class="sample-chip" data-sample="tricky">Ejemplo Tricky (!?) — Traxler</button>
+          <button class="sample-chip" data-sample="tactical">Partida con blunders</button>
+          <button class="sample-chip" data-sample="scholars">Defensa Mate Pastor</button>
+        </div>
+
+        <button id="btn-load-pgn" class="btn-review-cta" style="margin-top:4px;">Cargar partida</button>
+        <div id="pgn-error" class="import-error hidden"></div>
+      </div>
+
+      <div id="tab-chesscom" class="tab-panel hidden">
+        <label class="field-label">Últimas partidas públicas por usuario de Chess.com:</label>
+        <div class="input-row">
+          <input id="chesscom-user-input" class="input-line" placeholder="Tu usuario de Chess.com" />
+          <button id="btn-fetch-chesscom" class="btn btn-green-sm">Buscar</button>
+        </div>
+        <div id="chesscom-results" class="remote-list"></div>
+      </div>
+
+      <div id="tab-lichess" class="tab-panel hidden">
+        <label class="field-label">Por enlace o ID de partida de Lichess:</label>
+        <div class="input-row">
+          <input id="lichess-game-input" class="input-line" placeholder="https://lichess.org/abcdefgh o abcdefgh" />
+          <button id="btn-fetch-lichess-game" class="btn btn-green-sm">Cargar</button>
+        </div>
+
+        <label class="field-label" style="margin-top:12px;">O buscar últimas partidas por usuario:</label>
+        <div class="input-row">
+          <input id="lichess-user-input" class="input-line" placeholder="Usuario de Lichess" />
+          <button id="btn-fetch-lichess-user" class="btn btn-subtle">Buscar</button>
+        </div>
+
+        <div id="lichess-results" class="remote-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Bot Floating Popover / Mobile Bottom Sheet -->
+  <div id="global-bot-popover" class="bot-popover floating-popover floating-popover-bot hidden">
+    <div class="bot-pop-head">
+      <span class="bot-pop-title">🤖 Bot Stockfish 19</span>
+      <label class="switch-label">
+        <input type="checkbox" id="chk-global-bot-on" />
+        <span id="lbl-global-bot-state">Inactivo</span>
+      </label>
+    </div>
+
+    <div class="bot-pop-field">
+      <label class="mini-label">Nivel ELO del Bot</label>
+      <select id="sel-global-bot-elo" class="ctrl-select" style="width:100%">
+        <option value="800">Principiante (~800)</option>
+        <option value="1200" selected>Club (~1200)</option>
+        <option value="1600">Intermedio (~1600)</option>
+        <option value="2000">Fuerte (~2000)</option>
+        <option value="max">Stockfish 19 Máx</option>
+      </select>
+    </div>
+
+    <div class="bot-pop-field">
+      <label class="mini-label">El Bot juega con</label>
+      <select id="sel-global-bot-side" class="ctrl-select" style="width:100%">
+        <option value="auto" selected>Rival (según tablero)</option>
+        <option value="b">♚ Negras</option>
+        <option value="w">♔ Blancas</option>
+      </select>
+    </div>
+
+    <label class="toggle-inline" style="margin-top:2px;">
+      <input type="checkbox" id="chk-global-bot-comments" checked />
+      <span>Comentarios tras mis jugadas</span>
+    </label>
+
+    <label class="toggle-inline">
+      <input type="checkbox" id="chk-global-bot-bar" />
+      <span>Mostrar barra de evaluación</span>
+    </label>
+
+    <label class="toggle-inline">
+      <input type="checkbox" id="chk-global-bot-arrows" />
+      <span>Mostrar flechas y líneas</span>
+    </label>
+
+    <button id="btn-play-from-here" class="btn-review-cta" style="padding:8px 12px;font-size:12.5px;margin-top:4px;">
+      ▶ Jugar desde aquí vs Bot
+    </button>
+  </div>
+
+  <!-- Settings Floating Popover / Mobile Bottom Sheet -->
+  <div id="settings-popover" class="bot-popover floating-popover floating-popover-settings hidden">
+    <div class="bot-pop-head">
+      <span class="bot-pop-title">⚙ Motor, Tablero y Memoria</span>
+    </div>
+
+    <div class="bot-pop-field">
+      <label class="mini-label">Profundidad de Stockfish 19</label>
+      <select id="select-depth" class="ctrl-select" style="width:100%">
+        <option value="12">Prof. 12 (Rápido)</option>
+        <option value="15" selected>Prof. 15 (Estándar)</option>
+        <option value="18">Prof. 18 (Profundo)</option>
+        <option value="20">Prof. 20 (Maestro)</option>
+      </select>
+    </div>
+
+    <div class="bot-pop-field">
+      <label class="mini-label">Líneas recomendadas (Multi-PV)</label>
+      <select id="select-multipv" class="ctrl-select" style="width:100%">
+        <option value="1">1 línea</option>
+        <option value="2">2 líneas</option>
+        <option value="3" selected>3 líneas</option>
+      </select>
+    </div>
+
+    <div class="bot-pop-field">
+      <label class="mini-label">Tema del tablero</label>
+      <select id="select-theme" class="ctrl-select" style="width:100%">
+        <option value="classic" selected>Tablero Verde</option>
+        <option value="walnut">Tablero Madera</option>
+        <option value="blue">Tablero Azul</option>
+        <option value="slate">Tablero Grafito</option>
+      </select>
+    </div>
+
+    <div class="rail-divider" style="margin:4px 0;"></div>
+
+    <div class="backup-btn-row">
+      <button id="btn-export-memory" class="btn btn-subtle" style="flex:1;font-size:11.5px;padding:7px 8px;">💾 Exportar memoria</button>
+      <button id="btn-import-memory" class="btn btn-subtle" style="flex:1;font-size:11.5px;padding:7px 8px;">📂 Importar</button>
+      <input type="file" id="input-import-memory" accept=".json,application/json" class="hidden" />
+    </div>
+  </div>
+
+  <!-- Mobile / iPad Install & Sync Modal -->
+  <div id="mobile-sync-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">📱 Usar en iPhone / iPad</div>
+        <button id="btn-close-mobile-modal" class="modal-close" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="mobile-sync-body">
+        <div class="sync-box">
+          <div class="mini-label" style="margin-bottom:6px;">1. Abre este enlace en Safari (misma Wi-Fi):</div>
+          <div class="input-row">
+            <input id="lan-url-input" class="input-line" readonly value="http://127.0.0.1:8765" />
+            <button id="btn-copy-lan-url" class="btn btn-green-sm">Copiar</button>
+          </div>
+          <div id="lan-url-hint" class="sync-hint">
+            Mientras estés en la misma Wi-Fi que tu Mac, el móvil, el iPad y el Mac <strong>comparten automáticamente la misma memoria</strong>.
+          </div>
+        </div>
+
+        <div class="sync-box">
+          <div class="mini-label" style="margin-bottom:6px;">2. Instálala como App (pantalla completa + offline):</div>
+          <ol class="sync-steps">
+            <li>En <strong>Safari</strong> (iPhone o iPad), pulsa el botón <strong>Compartir</strong> (cuadro con flecha ↑).</li>
+            <li>Elige <strong>«Añadir a pantalla de inicio»</strong> y pulsa <strong>Añadir</strong>.</li>
+            <li>Ábrela desde tu pantalla de inicio: Stockfish 19 y toda tu memoria quedan guardados dentro del dispositivo (funciona incluso sin conexión).</li>
+          </ol>
+        </div>
+
+        <div class="sync-box">
+          <div class="mini-label" style="margin-bottom:6px;">3. Pasar tu memoria entre dispositivos (opcional):</div>
+          <div class="backup-btn-row">
+            <button id="btn-modal-export-mem" class="btn btn-green-sm" style="flex:1;padding:9px;">💾 Exportar copia (.json)</button>
+            <button id="btn-modal-import-mem" class="btn btn-subtle" style="flex:1;padding:9px;">📂 Importar copia</button>
+          </div>
+          <div id="mem-sync-status" class="sync-hint" style="margin-top:6px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile / iPad Portrait Fixed Bottom Navigation (Exact Chess.com Mobile Style) -->
+  <nav class="mobile-bottom-nav" aria-label="Navegación móvil">
+    <button class="main-nav-btn mob-nav-item active" data-app-mode="analyzer">
+      <span class="mob-ico">📊</span>
+      <span class="mob-lbl">Analizar</span>
+    </button>
+    <button class="main-nav-btn mob-nav-item" data-app-mode="puzzles">
+      <span class="mob-ico">🧩</span>
+      <span class="mob-lbl">Puzles</span>
+    </button>
+    <button class="main-nav-btn mob-nav-item" data-app-mode="openings">
+      <span class="mob-ico">📖</span>
+      <span class="mob-lbl">Aperturas</span>
+    </button>
+    <button class="main-nav-btn mob-nav-item" data-app-mode="courses">
+      <span class="mob-ico">🎓</span>
+      <span class="mob-lbl">Cursos</span>
+    </button>
+    <button class="main-nav-btn mob-nav-item" data-app-mode="stats">
+      <span class="mob-ico">📈</span>
+      <span class="mob-lbl">Stats</span>
+    </button>
+  </nav>
+
+  <script type="module" src="./js/app.js?v=45"></script>
+</body>
+</html>
