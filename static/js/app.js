@@ -4,18 +4,19 @@ import {
   CLASSIFICATIONS,
   classifyMove,
   compareEngineLines,
+  computeVisualAnnotations,
   cpToWinProb,
   detectOpening,
   pvToSan,
   summarizeGame,
-} from './classifier.js?v=6';
-import { ChessBoardUI } from './board.js?v=4';
-import { EvalGraph } from './graph.js';
-import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
-import { sounds } from './sounds.js?v=2';
-import { TrainerController } from './trainer.js?v=8';
-import { PuzzlesController } from './puzzles.js?v=6';
-import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=7';
+} from './classifier.js?v=12';
+import { ChessBoardUI } from './board.js?v=6';
+import { EvalGraph } from './graph.js?v=2';
+import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js?v=2';
+import { sounds } from './sounds.js?v=4';
+import { TrainerController } from './trainer.js?v=9';
+import { PuzzlesController } from './puzzles.js?v=7';
+import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=11';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -54,6 +55,15 @@ const SAMPLE_GAMES = {
 1. e4 e5 2. Qh5 Nc6 3. Bc4 g6 4. Qf3 Nf6 5. Qb3 Nd4 6. Bxf7+ Ke7 7. Qc4 b5
 8. Qc5+ Kxf7 9. Qxe5 Nxc2+ 10. Kd1 Nxa1 0-1`,
   },
+  tricky: {
+    name: 'Ejemplo Tricky Move (!?) — Contraataque Traxler',
+    pgn: `[Event "Ejemplo Tricky Move (!?) — Contraataque Traxler"]
+[White "Ejemplo_Italiana"]
+[Black "Ropaigoo"]
+[Result "0-1"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Bc5 5. Nxf7 Bxf2+ 6. Kxf2 Nxe4+ 7. Kg1 Qh4 8. g3 Nxg3 9. Nxh8 Qd4+ 10. Kg2 Qxc4 11. hxg3 Qe4+ 12. Kh2 d5 0-1`,
+  },
 };
 
 const ARROW_COLORS = ['#81b64c', '#5c8bb0', '#a88865'];
@@ -80,6 +90,8 @@ class ChessAnalyzerApp {
     this.multiPV = 3;
     this.showArrows = true;
     this.showEvalBar = true;
+    this.visualMode = true;
+    this._visualAnnotations = null;
     this.hoveredLineIdx = null;
     this.isAnalyzingGame = false;
     this.cancelBatch = false;
@@ -171,6 +183,7 @@ class ChessAnalyzerApp {
       btnNewGame: document.getElementById('btn-new-game'),
       btnImport: document.getElementById('btn-import'),
       btnFlip: document.getElementById('btn-flip'),
+      btnVisualMode: document.getElementById('btn-visual-mode'),
       btnEvalBarToggle: document.getElementById('btn-eval-bar-toggle'),
       btnArrows: document.getElementById('btn-arrows'),
       btnSound: document.getElementById('btn-sound'),
@@ -556,6 +569,9 @@ class ChessAnalyzerApp {
     if (this.trainer) {
       this.trainer.progress = this.store.state.trainer;
     }
+    if (this.appMode === 'stats') {
+      this._renderStatsView();
+    }
     // Restore last game if present
     const last = this.store.state.lastGame;
     if (last?.pgn) {
@@ -613,6 +629,15 @@ class ChessAnalyzerApp {
         this.analyzeCurrentPosition(true);
       }
     };
+
+    if (this.el.btnVisualMode) {
+      this.el.btnVisualMode.onclick = () => {
+        this.visualMode = !this.visualMode;
+        this.el.btnVisualMode.classList.toggle('active', this.visualMode);
+        this.store.updatePrefs({ visualMode: this.visualMode });
+        this.renderAll({ triggerVfx: this.visualMode });
+      };
+    }
 
     this.el.btnSound.onclick = () => {
       sounds.enabled = !sounds.enabled;
@@ -682,6 +707,21 @@ class ChessAnalyzerApp {
     document.getElementById('btn-modal-export-mem')?.addEventListener('click', triggerExport);
     document.getElementById('btn-import-memory')?.addEventListener('click', triggerImport);
     document.getElementById('btn-modal-import-mem')?.addEventListener('click', triggerImport);
+    document.getElementById('btn-force-update')?.addEventListener('click', async () => {
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update().catch(() => {})));
+        }
+      } catch {
+        // ignore
+      }
+      window.location.reload();
+    });
     if (fileInputMem) {
       fileInputMem.onchange = (e) => {
         const file = e.target.files?.[0];
@@ -1153,7 +1193,7 @@ class ChessAnalyzerApp {
     this.currentPly = target;
     this.hoveredLineIdx = null;
     if (target > 0) sounds.playMove(this.moves[target - 1]);
-    this.renderAll({ animateMove: target === prevPly + 1 });
+    this.renderAll({ animateMove: target === prevPly + 1, triggerVfx: true });
     if (!this.isAnalyzingGame) {
       if (this._navTimer) clearTimeout(this._navTimer);
       this._navTimer = setTimeout(() => {
@@ -1427,7 +1467,7 @@ class ChessAnalyzerApp {
     }
   }
 
-  renderAll({ animateMove = false } = {}) {
+  renderAll({ animateMove = false, triggerVfx = false } = {}) {
     const fen = this.fens[this.currentPly];
     const chess = new Chess(fen);
     const lastMove = this.currentPly > 0 ? this.moves[this.currentPly - 1] : null;
@@ -1444,8 +1484,33 @@ class ChessAnalyzerApp {
           }
         : null;
 
-    this.board.setState(chess, { lastMove, badge, animate: animateMove });
+    let highlights = [];
+    if (this.visualMode && lastMove && cls && !this.seqAnim) {
+      this._visualAnnotations = computeVisualAnnotations({
+        fenBefore: this.fens[this.currentPly - 1],
+        fenAfter: fen,
+        moveObj: lastMove,
+        cls,
+      });
+      highlights = this._visualAnnotations.highlights;
+    } else {
+      this._visualAnnotations = null;
+    }
+
+    this.board.setState(chess, { lastMove, badge, highlights, animate: animateMove });
     this._renderBoardArrows();
+
+    if (triggerVfx && this.visualMode && lastMove && cls && !this.seqAnim) {
+      const cid = cls.classification;
+      if (cid === 'brilliant' || cid === 'great' || cid === 'tricky' || cid === 'blunder' || cid === 'miss') {
+        this.board.playMoveEffect(lastMove.to, cid);
+        if (cid === 'brilliant') sounds.playBrilliant();
+        else if (cid === 'great') sounds.playGreat();
+        else if (cid === 'tricky') sounds.playTricky();
+        else if (cid === 'blunder') sounds.playBlunder();
+      }
+    }
+
     this._renderEvalBar(this.evals[this.currentPly]);
     this._renderPlayerBars();
     this._renderOpening();
@@ -1485,6 +1550,12 @@ class ChessAnalyzerApp {
         this.board.setArrows(arrows);
         return;
       }
+    }
+
+    // In Visual Analysis mode, show Chess.com semantic arrows (better move / refutation / threat / sacrifice)
+    if (this.visualMode && this._visualAnnotations?.arrows?.length > 0) {
+      this.board.setArrows(this._visualAnnotations.arrows);
+      return;
     }
 
     // Show top Multi-PV arrows for current position
@@ -1717,8 +1788,18 @@ class ChessAnalyzerApp {
     const showBestBtn = isBadMove && cls.bestSan && bestLinePv.length > 0;
     const showGoodSeqBtn =
       !isBadMove &&
-      (cls.classification === 'brilliant' || cls.classification === 'great') &&
+      (cls.classification === 'brilliant' || cls.classification === 'great' || cls.classification === 'tricky') &&
       refutationPv.length > 0;
+
+    const legendHtml =
+      this.visualMode && this._visualAnnotations?.legend?.length > 0
+        ? `<div class="visual-legend">${this._visualAnnotations.legend
+            .map(
+              (item) =>
+                `<span class="visual-legend-chip"><span class="visual-legend-dot" style="background:${item.color}"></span>${item.label}</span>`
+            )
+            .join('')}</div>`
+        : '';
 
     this.el.coachCard.innerHTML = `
       ${COACH_AVATAR_SVG}
@@ -1729,6 +1810,7 @@ class ChessAnalyzerApp {
           <span class="coach-acc">${cls.accuracy.toFixed(0)}%</span>
         </div>
         <p class="coach-text">${cls.explanation}</p>
+        ${legendHtml}
         ${
           showWhyFailsBtn || showBestBtn || showGoodSeqBtn
             ? `<div class="coach-actions">
@@ -2107,7 +2189,7 @@ class ChessAnalyzerApp {
     this.el.summaryBox.classList.remove('hidden');
     this.el.reviewEmptyHint?.classList.add('hidden');
 
-    const keys = ['brilliant', 'great', 'best', 'excellent', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+    const keys = ['brilliant', 'great', 'tricky', 'best', 'excellent', 'inaccuracy', 'mistake', 'miss', 'blunder'];
     const breakdownRows = keys
       .map((k) => {
         const meta = CLASSIFICATIONS[k];
@@ -2192,6 +2274,7 @@ class ChessAnalyzerApp {
     const noteworthy = new Set([
       'brilliant',
       'great',
+      'tricky',
       'inaccuracy',
       'mistake',
       'miss',
@@ -2275,7 +2358,7 @@ class ChessAnalyzerApp {
         }
         this.currentPly -= 1;
         if (this.currentPly > 0) sounds.playMove(this.moves[this.currentPly - 1]);
-        this.renderAll({ animateMove: false });
+        this.renderAll({ animateMove: false, triggerVfx: this.currentPly === target });
         if (this.currentPly > target) {
           this._keyJumpTimer = setTimeout(stepBack, 220);
         } else {
@@ -2301,7 +2384,7 @@ class ChessAnalyzerApp {
       }
       this.currentPly += 1;
       sounds.playMove(this.moves[this.currentPly - 1]);
-      this.renderAll({ animateMove: true });
+      this.renderAll({ animateMove: true, triggerVfx: this.currentPly === target });
       if (this.currentPly < target) {
         this._keyJumpTimer = setTimeout(stepForward, 340);
       } else {

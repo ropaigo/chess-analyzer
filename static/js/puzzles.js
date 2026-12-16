@@ -2,7 +2,7 @@
 // Features: ELO Rating, Streak, 2-Step Hints, Ver Solución animation, Marathon (3 lives), & Stockfish 19 handoff.
 
 import { Chess } from '../vendor/chess.mjs';
-import { PUZZLE_CATEGORIES, PUZZLES_LIBRARY } from './puzzles_data.js?v=6';
+import { PUZZLE_CATEGORIES, PUZZLES_LIBRARY } from './puzzles_data.js?v=7';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
 import { sounds } from './sounds.js';
 
@@ -106,15 +106,24 @@ export class PuzzlesController {
 
   startMarathon() {
     this.clearTimers();
-    // True Fisher-Yates shuffle inside progressive ELO bands (600→850, 850→1100, 1100→1350, 1350+)
-    // so every Rush run is completely varied & fresh while keeping progressive difficulty!
+    // Interleave categories & shuffle inside progressive bands (1000→1250, 1250→1450, 1450+)
+    // Zero trivial mate-in-1s; every Rush run has a fresh varied order without back-to-back repeats!
     const bands = [
-      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating < 850)),
-      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 850 && p.rating < 1100)),
-      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 1100 && p.rating < 1350)),
-      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 1350)),
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating < 1250)),
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 1250 && p.rating < 1450)),
+      this._shuffleArray(PUZZLES_LIBRARY.filter((p) => p.rating >= 1450)),
     ];
-    const queue = bands.flat();
+    const queue = [];
+    for (const band of bands) {
+      // Spread categories so we don't get two identical themes back-to-back
+      const remaining = [...band];
+      while (remaining.length > 0) {
+        const lastCat = queue.length > 0 ? queue[queue.length - 1].category : null;
+        const diffIdx = remaining.findIndex((p) => p.category !== lastCat);
+        const pickIdx = diffIdx >= 0 ? diffIdx : 0;
+        queue.push(remaining.splice(pickIdx, 1)[0]);
+      }
+    }
     this.marathon = {
       active: true,
       lives: 3,

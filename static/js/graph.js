@@ -69,7 +69,7 @@ export class EvalGraph {
 
     const curX = padX + (this.currentPly / Math.max(1, totalPoints - 1)) * plotW;
 
-    // Highlight dots for key moves (brilliant, great, mistake, miss, blunder)
+    // Highlight dots for key moves (brilliant, great, tricky, mistake, miss, blunder)
     const dots = points
       .filter((p) => {
         const c = this.classifications[p.i]?.classification;
@@ -78,7 +78,8 @@ export class EvalGraph {
           c === 'miss' ||
           c === 'mistake' ||
           c === 'brilliant' ||
-          c === 'great'
+          c === 'great' ||
+          c === 'tricky'
         );
       })
       .map((p) => {

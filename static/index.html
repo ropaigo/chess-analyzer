@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <title>Stockfish 19 — Revisión de Partidas</title>
-  <link rel="stylesheet" href="./styles.css?v=33" />
+  <link rel="stylesheet" href="./styles.css?v=36" />
 </head>
 <body data-board-theme="classic">
   <!-- Mobile / iPad Portrait Compact Top Bar (hidden on desktop) -->
@@ -149,6 +149,7 @@
           <div id="opening-tag" class="opening-pill hidden"></div>
           <div class="board-tools">
             <button id="btn-sound" class="tool-btn active" title="Sonido de piezas">🔊</button>
+            <button id="btn-visual-mode" class="tool-btn active" title="Análisis Visual Épico (colores, flechas tácticas y animaciones)">✨ Visual</button>
             <button id="btn-eval-bar-toggle" class="tool-btn active" title="Mostrar / ocultar barra de evaluación">📊 Barra</button>
             <button id="btn-arrows" class="tool-btn active" title="Flechas de Stockfish">↗ Flechas</button>
             <button id="btn-flip" class="tool-btn" title="Girar tablero (F)">⇅ Girar</button>
@@ -273,6 +274,7 @@
         <div class="samples-label">Partidas de ejemplo rápidas:</div>
         <div class="samples-row">
           <button class="sample-chip" data-sample="opera">Partida de la Ópera (Morphy)</button>
+          <button class="sample-chip" data-sample="tricky">Ejemplo Tricky (!?) — Traxler</button>
           <button class="sample-chip" data-sample="tactical">Partida con blunders</button>
           <button class="sample-chip" data-sample="scholars">Defensa Mate Pastor</button>
         </div>
@@ -400,6 +402,10 @@
       <button id="btn-import-memory" class="btn btn-subtle" style="flex:1;font-size:11.5px;padding:7px 8px;">📂 Importar</button>
       <input type="file" id="input-import-memory" accept=".json,application/json" class="hidden" />
     </div>
+
+    <div class="backup-btn-row" style="margin-top:6px;">
+      <button id="btn-force-update" class="btn btn-subtle" style="flex:1;font-size:11px;padding:6px 8px;">🔄 Actualizar app (v47)</button>
+    </div>
   </div>
 
   <!-- Mobile / iPad Install & Sync Modal -->
@@ -466,6 +472,6 @@
     </button>
   </nav>
 
-  <script type="module" src="./js/app.js?v=37"></script>
+  <script type="module" src="./js/app.js?v=47"></script>
 </body>
 </html>

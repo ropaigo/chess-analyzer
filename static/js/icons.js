@@ -19,6 +19,11 @@ export function getClassificationIconSvg(id, size = 20) {
         '#5c8bb0',
         `<text x="12" y="16.8" text-anchor="middle" fill="#ffffff" font-family="Inter,system-ui,sans-serif" font-weight="900" font-size="14.5">!</text>`
       );
+    case 'tricky':
+      return wrap(
+        '#a855f7',
+        `<text x="12" y="16.3" text-anchor="middle" fill="#ffffff" font-family="Inter,system-ui,sans-serif" font-weight="900" font-size="12.2" letter-spacing="-0.8">!?</text>`
+      );
     case 'best':
       return wrap(
         '#81b64c',

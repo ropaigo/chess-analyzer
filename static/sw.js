@@ -1,5 +1,5 @@
 // Stockfish 19 Chess Analyzer — Offline-Capable PWA Service Worker
-const CACHE_NAME = 'sf19-pwa-v2';
+const CACHE_NAME = 'sf19-pwa-v12';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -58,9 +58,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell (HTML/JS/CSS): Network-first so updates apply right away, fallback to cache offline
+  // App shell (HTML/JS/CSS): Network-first bypassing 10-min GitHub Pages HTTP cache, fallback to cache offline
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((resp) => {
         if (resp && resp.ok) {
           const copy = resp.clone();

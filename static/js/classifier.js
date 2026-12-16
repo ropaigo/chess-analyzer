@@ -17,6 +17,13 @@ export const CLASSIFICATIONS = {
     color: '#5c8bb0',
     bg: 'rgba(92, 139, 176, 0.16)',
   },
+  tricky: {
+    id: 'tricky',
+    label: 'Tricky',
+    symbol: '!?',
+    color: '#a855f7',
+    bg: 'rgba(168, 85, 247, 0.18)',
+  },
   best: {
     id: 'best',
     label: 'Mejor',
@@ -381,7 +388,9 @@ export function classifyMove({
   const cpLoss = isTopMove ? 0 : Math.max(0, cpBeforeMover - cpAfterMover);
 
   const cpSecondMover = secondLineBefore ? secondLineBefore.cpWhite * sign : null;
+  const winSecond = cpSecondMover !== null ? cpToWinProb(cpSecondMover) : null;
   const gapToSecond = cpSecondMover !== null ? cpBeforeMover - cpSecondMover : 0;
+  const winGapToSecond = winSecond !== null ? Math.max(0, winBefore - winSecond) : 0;
 
   // 1. FORCED MOVE DETECTION (only 1 legal move — can NEVER be Blunder, Great, or Brilliant!)
   if (legalMovesCount <= 1) {
@@ -406,35 +415,62 @@ export function classifyMove({
   const isRecaptureOnSameSq = !!(prevMoveObj && moveObj.captured && moveObj.to === prevMoveObj.to);
   const isEqualOrWinningTrade = capturedVal >= pieceVal && capturedVal > 0;
 
-  // 2. TRUE SACRIFICE DETECTION (for Brilliant !!)
-  // A move is ONLY a genuine sacrifice if:
-  // - We risk MORE material than we just captured (pieceVal >= 3 and pieceVal - capturedVal >= 2)
-  // - It is NOT an equal/winning trade (e.g. Qxc2 taking a Queen is a Queen trade, NEVER a sacrifice!)
-  // - Opponent can actually capture our moved piece on `moveObj.to`
-  // - Either the square is undefended by us, OR opponent can capture with a cheaper piece
-  // - We weren't already completely crushing (cpBeforeMover < 550) and aren't losing after (cpAfterMover >= 20)
-  // - The move actually matters (gapToSecond >= 75 cp or turns the game)
+  // 2. CHESS.COM-CALIBRATED SACRIFICE DETECTION (for Brilliant !!)
+  // A move is a genuine sacrifice if:
+  // - Active sacrifice: we move a piece (val >= 3) with net risk >= 2 (NOT an equal/winning trade like Qxc2!)
+  //   to a square where the opponent can capture it either undefended OR with a cheaper piece (e.g. Nd5!! attacked by c6 pawn).
+  // - Passive sacrifice: we ignore a threat on ANOTHER valuable piece of ours (val >= 3) left hanging/under-attacked
+  //   and play an attacking top move instead.
+  // - Not already in a trivial +11.5 crushing blowout (unless it forces mate), and not losing after the sacrifice.
   const isMateSacrifice =
-    mateAfterMover !== null && mateAfterMover > 0 && mateAfterMover <= 2 && pieceVal >= 5;
+    mateAfterMover !== null && mateAfterMover > 0 && mateAfterMover <= 3 && pieceVal >= 3;
+
+  const piecesOnBoard = fenBefore.split(' ')[0].replace(/[^pnbrqkPNBRQK]/g, '').length;
+  const pastOpening = ply >= 6 || piecesOnBoard <= 26;
 
   let isTrueSacrifice = false;
   if (
-    pieceVal >= 3 &&
-    pieceVal - capturedVal >= 2 &&
     !isEqualOrWinningTrade &&
     !wasInCheck &&
-    (cpBeforeMover < 550 || isMateSacrifice) &&
-    cpAfterMover >= 20
+    (cpBeforeMover < 1100 || isMateSacrifice) &&
+    cpAfterMover >= -40 &&
+    pastOpening
   ) {
     try {
       const boardAfter = new Chess(fenAfter);
-      const oppCaptures = boardAfter
-        .moves({ verbose: true })
-        .filter((m) => m.to === moveObj.to && m.captured);
-      if (oppCaptures.length > 0) {
-        const minAttacker = Math.min(...oppCaptures.map((m) => PIECE_VALUES[m.piece] || 1));
-        const defended = isSquareDefendedBy(fenAfter, moveObj.to, moveObj.color);
-        if (!defended || minAttacker <= pieceVal - 2) {
+      const allOppCaptures = boardAfter.moves({ verbose: true }).filter((m) => m.captured);
+
+      // Case A: Active sacrifice on moveObj.to (e.g. Nd5!! attacked by c6, or Qb8+!! attacked by Nd7)
+      if (pieceVal >= 3 && pieceVal - capturedVal >= 2) {
+        const capsOnMoved = allOppCaptures.filter((m) => m.to === moveObj.to);
+        if (capsOnMoved.length > 0) {
+          const minAttacker = Math.min(...capsOnMoved.map((m) => PIECE_VALUES[m.piece] || 1));
+          const defended = isSquareDefendedBy(fenAfter, moveObj.to, moveObj.color);
+          if (!defended || minAttacker <= pieceVal - 2) {
+            isTrueSacrifice = true;
+          }
+        }
+      }
+
+      // Case B: Passive sacrifice — ONLY when it is truly the #1 winning move with a clear gap
+      // leaving another valuable piece (>= 3) hanging (avoids false random Brilliants!)
+      if (
+        !isTrueSacrifice &&
+        isTopMove &&
+        capturedVal === 0 &&
+        cpBeforeMover < 600 &&
+        winGapToSecond >= 12 &&
+        gapToSecond >= 140
+      ) {
+        const otherHanging = allOppCaptures.some((m) => {
+          if (m.to === moveObj.to) return false;
+          const victimVal = PIECE_VALUES[m.captured] || 0;
+          const attVal = PIECE_VALUES[m.piece] || 1;
+          if (victimVal < 3) return false;
+          const defended = isSquareDefendedBy(fenAfter, m.to, moveObj.color);
+          return !defended || attVal <= victimVal - 2;
+        });
+        if (otherHanging) {
           isTrueSacrifice = true;
         }
       }
@@ -450,37 +486,149 @@ export function classifyMove({
   }
   const accuracy = moveAccuracyFromLoss(winLoss, effectiveCpLoss, isTopMove);
 
-  // 3. CONTEXT-AWARE CLASSIFICATION
+  // 3. CHESS.COM-CALIBRATED CONTEXT-AWARE CLASSIFICATION
   let cls = 'good';
+
+  // Brilliant (!!): genuine sacrifice that is #1, nearly equal to #1 (winLoss <= 2.8%),
+  // OR stays completely winning (+4.0+ with winLoss <= 13%) while sacrificing real material (exact Chess.com Nd5!! rule!).
+  const isBrilliantCandidate =
+    isTrueSacrifice &&
+    (isTopMove || (winLoss <= 2.8 && cpLoss <= 110) || (cpAfterMover >= 400 && winLoss <= 13.5)) &&
+    (cpAfterMover >= 40 || isMateSacrifice || winGapToSecond >= 6);
+
+  // Great Move (!): the ONLY move that maintains equality, punishes an opponent blunder, or wins cleanly.
+  // Calibrated to Chess.com's win-probability gap (~11%+) instead of an overly high flat 160 cp cutoff.
+  const isGreatCandidate =
+    isTopMove &&
+    !isRecaptureOnSameSq &&
+    ply >= 5 &&
+    cpAfterMover >= -100 &&
+    (cpBeforeMover < 850 || (mateAfterMover !== null && mateAfterMover > 0 && mateAfterMover <= 4)) &&
+    ((!isEqualOrWinningTrade && (winGapToSecond >= 11.0 || gapToSecond >= 125)) ||
+      (isEqualOrWinningTrade && winGapToSecond >= 16.5 && gapToSecond >= 170));
+
+  // Tricky Move (!?): Chess.com official definition — "An OK move (Good / Inaccuracy) that is difficult to play against."
+  // Criteria:
+  // - Objectively NOT the engine's #1 best move (good / excellent / inaccuracy / mild mistake, winLoss 1.5%–16.5%)
+  // - Mover is NOT losing badly after it (cpAfterMover >= -230) and it's not a routine recapture
+  // - Creates a concrete tactical threat (check, attacks high-value target or f2/f7, or sets a poisoned sacrifice/bait)
+  // - Forces the opponent onto a narrow defensive tightrope: opponent's #1 vs #2 response gap is large
+  //   (oppWinGap >= 13% or oppCpGap >= 165 cp; or >= 9.5% / 120 cp when offering a poisoned piece/bait)
+  const secondLineAfter = evalAfter?.lines?.[1];
+  let isTrickyCandidate = false;
+  if (
+    !isTopMove &&
+    !isBrilliantCandidate &&
+    !isGreatCandidate &&
+    !isRecaptureOnSameSq &&
+    !wasInCheck &&
+    pastOpening &&
+    winLoss >= 1.5 &&
+    winLoss <= 16.5 &&
+    cpAfterMover >= -230 &&
+    mateAfterMover === null &&
+    bestLineAfter &&
+    secondLineAfter
+  ) {
+    const oppSign = -sign;
+    const oppCpBest = (bestLineAfter.cpWhite ?? 0) * oppSign;
+    const oppCpSecond = (secondLineAfter.cpWhite ?? 0) * oppSign;
+    const oppCpGap = oppCpBest - oppCpSecond;
+    const oppWinGap = Math.max(0, cpToWinProb(oppCpBest) - cpToWinProb(oppCpSecond));
+
+    // Check concrete tactical threat / bait created by our move
+    let posesConcreteThreat = moveObj.san.includes('+');
+    let setsPoisonedBait = false;
+    try {
+      const bAfter = new Chess(fenAfter);
+      // Opponent shouldn't just have 1 trivial legal move (that would be forced, not tricky)
+      const oppLegalCount = bAfter.moves().length;
+      if (oppLegalCount >= 4) {
+        // Check if our moved piece or another piece is offered as poisoned bait
+        const oppCaps = bAfter.moves({ verbose: true }).filter((m) => m.captured);
+        const bestOppUci = bestLineAfter.pv?.[0] || '';
+        const bestOppCapturesBait = oppCaps.some(
+          (m) => m.from + m.to + (m.promotion || '') === bestOppUci && m.to === moveObj.to
+        );
+        // If opponent CAN capture our moved piece (or f7/f2) but their #1 move avoids capturing it, or it's a sharp trap
+        const baitOnMoved = oppCaps.some((m) => m.to === moveObj.to && (PIECE_VALUES[moveObj.piece] || 1) >= 3);
+        if (baitOnMoved && !bestOppCapturesBait) {
+          setsPoisonedBait = true;
+        }
+        // Check if our moved piece directly attacks a key square (f2, f7, Queen, Rook, King)
+        const parts = fenAfter.split(' ');
+        parts[1] = moveObj.color;
+        parts[3] = '-';
+        const probe = new Chess(parts.join(' '));
+        const attacks = probe.moves({ square: moveObj.to, verbose: true }).filter((m) => m.captured);
+        const attacksKeyTarget = attacks.some(
+          (m) =>
+            (PIECE_VALUES[m.captured] || 1) >= 3 ||
+            m.to === 'f2' ||
+            m.to === 'f7'
+        );
+        if (attacksKeyTarget) {
+          posesConcreteThreat = true;
+        }
+
+        // Check Trigger C (Counter-Attacking Trap — e.g. Traxler 4...Bc5!?):
+        // In Stockfish's own #1 continuation, opponent takes the bait/target and our immediate counter-reply is a CHECK!
+        let hasCounterCheckTrap = false;
+        const pvA = bestLineAfter.pv || [];
+        if (pvA.length >= 2 && pvA[0].length >= 4 && pvA[1].length >= 4) {
+          try {
+            const sim = new Chess(fenAfter);
+            const mOpp = sim.move({
+              from: pvA[0].slice(0, 2),
+              to: pvA[0].slice(2, 4),
+              promotion: pvA[0][4] || undefined,
+            });
+            const mCounter = mOpp
+              ? sim.move({
+                  from: pvA[1].slice(0, 2),
+                  to: pvA[1].slice(2, 4),
+                  promotion: pvA[1][4] || undefined,
+                })
+              : null;
+            if (mOpp && mCounter && (mOpp.captured || mOpp.san.includes('+')) && mCounter.san.includes('+')) {
+              hasCounterCheckTrap = true;
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        if (
+          (posesConcreteThreat && (oppWinGap >= 12.5 || oppCpGap >= 160)) ||
+          (setsPoisonedBait && (oppWinGap >= 8.5 || oppCpGap >= 110)) ||
+          (attacksKeyTarget && hasCounterCheckTrap) ||
+          (oppWinGap >= 18.0 && oppCpGap >= 220 && !moveObj.captured)
+        ) {
+          isTrickyCandidate = true;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   if (ply <= bookPlies && winLoss < 3.0) {
     cls = 'book';
   } else if (moveObj.san.endsWith('#')) {
     cls = 'best';
-  } else if (
-    isTopMove &&
-    isTrueSacrifice &&
-    gapToSecond >= 75 &&
-    ply > 6
-  ) {
+  } else if (isBrilliantCandidate) {
     cls = 'brilliant';
-  } else if (
-    isTopMove &&
-    !isRecaptureOnSameSq &&
-    !isEqualOrWinningTrade &&
-    gapToSecond >= 160 &&
-    cpBeforeMover < 500 &&
-    cpAfterMover >= -80 &&
-    ply > 5
-  ) {
+  } else if (isGreatCandidate) {
     cls = 'great';
+  } else if (isTrickyCandidate) {
+    cls = 'tricky';
   } else if (isTopMove || (winLoss <= 0.35 && cpLoss <= 12)) {
     // Also: if escaping check with an obvious forced recapture (e.g. Qxc2 taking a checking Queen), mark as Best (or Forced if only 1 safe move)
     cls = 'best';
   } else if (winLoss < 3.5) {
     cls = 'excellent';
-  } else if (winLoss < 7.5 || (cpAfterMover >= 550 && cpBeforeMover >= 600)) {
-    // If you are still completely winning (+5.5 or more), don't label a solid move as an error!
+  } else if (winLoss < 7.5 || (cpAfterMover >= 450 && cpBeforeMover >= 500)) {
+    // If you are still completely winning (+4.5 or more), don't label a solid move as an inaccuracy!
     cls = 'good';
   } else if (winLoss < 13.0) {
     cls = 'inaccuracy';
@@ -607,6 +755,15 @@ function buildSpanishExplanation({
       return `¡Jugada genial! ${san} era la única jugada que fuerza jaque mate en ${mateAfterMover} ${mateAfterMover === 1 ? 'jugada' : 'jugadas'}.`;
     }
     return `¡Jugada genial! ${san} era la única jugada precisa en esta posición crítica; cualquier otra alternativa cedía la iniciativa o material.`;
+  }
+
+  if (cls === 'tricky') {
+    const oppReply = oppTactics.firstMove;
+    const defenseHint = oppReply
+      ? `el rival necesita encontrar la defensa precisa ${oppReply.san} para no caer en tu trampa`
+      : 'obliga al rival a caminar por la cuerda floja para no perder ventaja';
+    const bestNote = bestSan ? ` Aunque objetivamente ${bestSan} era más sólida,` : '';
+    return `¡Jugada Tricky (!?)!${bestNote} ${san} plantea una celada muy incómoda: ${defenseHint}.`;
   }
 
   if (cls === 'best') {
@@ -742,6 +899,7 @@ export function summarizeGame(moveAnalyses) {
   const emptyCounts = () => ({
     brilliant: 0,
     great: 0,
+    tricky: 0,
     best: 0,
     excellent: 0,
     good: 0,
@@ -938,4 +1096,245 @@ export function compareEngineLines(fen, line1, line2, formatEvalFn) {
     line1Moves: p1.sanMoves.slice(0, 5).join(' '),
     line2Moves: p2.sanMoves.slice(0, 5).join(' '),
   };
+}
+
+/**
+ * Compute Chess.com-style Visual Game Review annotations (colored move squares,
+ * coral-red tactical target highlights, amber threat/sacrifice arrows, green "better move"
+ * arrows, and sky-blue opponent refutation arrows).
+ */
+export function computeVisualAnnotations({ fenBefore, fenAfter, moveObj, cls }) {
+  const highlights = [];
+  const arrows = [];
+  const legend = [];
+  if (!moveObj || !cls) return { highlights, arrows, legend };
+
+  const id = cls.classification;
+  const CORAL_RED = 'rgba(244, 107, 90, 0.68)';
+  const AMBER_ARROW = '#f5a623';
+  const GREEN_ARROW = '#81b64c';
+  const BLUE_ARROW = '#38bdf8';
+
+  const seenSq = new Set();
+  const addHighlight = (square, color) => {
+    if (!square || seenSq.has(square)) return;
+    seenSq.add(square);
+    highlights.push({ square, color });
+  };
+
+  // 1. Classification-colored origin & destination squares (exact Chess.com Visual Review palette)
+  if (id === 'brilliant') {
+    addHighlight(moveObj.from, 'rgba(38, 194, 163, 0.56)');
+    addHighlight(moveObj.to, 'rgba(78, 224, 200, 0.72)');
+  } else if (id === 'great') {
+    addHighlight(moveObj.from, 'rgba(92, 139, 176, 0.45)');
+    addHighlight(moveObj.to, 'rgba(92, 139, 176, 0.70)');
+  } else if (id === 'tricky') {
+    addHighlight(moveObj.from, 'rgba(168, 85, 247, 0.42)');
+    addHighlight(moveObj.to, 'rgba(168, 85, 247, 0.72)');
+  } else if (id === 'best' || id === 'excellent' || id === 'good') {
+    addHighlight(moveObj.from, 'rgba(129, 182, 76, 0.34)');
+    addHighlight(moveObj.to, 'rgba(129, 182, 76, 0.60)');
+  } else if (id === 'book') {
+    addHighlight(moveObj.from, 'rgba(168, 136, 101, 0.36)');
+    addHighlight(moveObj.to, 'rgba(168, 136, 101, 0.56)');
+  } else if (id === 'inaccuracy') {
+    addHighlight(moveObj.from, 'rgba(247, 198, 49, 0.36)');
+    addHighlight(moveObj.to, 'rgba(247, 198, 49, 0.60)');
+  } else if (id === 'mistake') {
+    addHighlight(moveObj.from, 'rgba(230, 145, 44, 0.40)');
+    addHighlight(moveObj.to, 'rgba(230, 145, 44, 0.68)');
+  } else if (id === 'blunder' || id === 'miss') {
+    addHighlight(moveObj.from, 'rgba(244, 107, 90, 0.44)');
+    addHighlight(moveObj.to, 'rgba(244, 107, 90, 0.76)');
+  }
+
+  // Helper: find enemy pieces attacked by `square` after the move (safe turn-flip check)
+  const getTargetsAttackedBySquare = (fen, attackerSq, moverColor) => {
+    try {
+      const parts = fen.split(' ');
+      parts[1] = moverColor;
+      parts[3] = '-';
+      const probe = new Chess(parts.join(' '));
+      return probe
+        .moves({ square: attackerSq, verbose: true })
+        .filter((m) => m.captured)
+        .sort((a, b) => (PIECE_VALUES[b.captured] || 1) - (PIECE_VALUES[a.captured] || 1));
+    } catch {
+      return [];
+    }
+  };
+
+  // Helper: find opponent pieces that can capture `square` right now
+  const getOpponentCapturers = (fen, targetSq) => {
+    try {
+      const c = new Chess(fen);
+      return c
+        .moves({ verbose: true })
+        .filter((m) => m.to === targetSq && m.captured)
+        .sort((a, b) => (PIECE_VALUES[a.piece] || 1) - (PIECE_VALUES[b.piece] || 1));
+    } catch {
+      return [];
+    }
+  };
+
+  const isBadMove = id === 'blunder' || id === 'mistake' || id === 'miss' || id === 'inaccuracy';
+
+  // 2A. BRILLIANT MOVE: amber arrow from opponent's capturer showing the sacrifice + coral target attacked
+  if (id === 'brilliant') {
+    const capturers = getOpponentCapturers(fenAfter, moveObj.to);
+    if (capturers.length > 0) {
+      const cap = capturers[0];
+      arrows.push({
+        from: cap.from,
+        to: moveObj.to,
+        color: AMBER_ARROW,
+        opacity: 0.9,
+        width: 17,
+        animated: true,
+      });
+      legend.push({ color: AMBER_ARROW, label: 'Sacrificio táctico' });
+    }
+    const targets = getTargetsAttackedBySquare(fenAfter, moveObj.to, moveObj.color);
+    if (targets.length > 0) {
+      addHighlight(targets[0].to, CORAL_RED);
+      if (capturers.length === 0) {
+        arrows.push({
+          from: moveObj.to,
+          to: targets[0].to,
+          color: AMBER_ARROW,
+          opacity: 0.88,
+          width: 16,
+          animated: true,
+        });
+        legend.push({ color: AMBER_ARROW, label: `Amenaza en ${targets[0].to}` });
+      }
+    }
+    return { highlights, arrows, legend };
+  }
+
+  // 2A-2. TRICKY MOVE (!?): purple arrow showing the trap/threat + sky-blue arrow showing the rival's narrow defense
+  if (id === 'tricky') {
+    const PURPLE_ARROW = '#a855f7';
+    const targets = getTargetsAttackedBySquare(fenAfter, moveObj.to, moveObj.color);
+    if (targets.length > 0) {
+      addHighlight(targets[0].to, CORAL_RED);
+      arrows.push({
+        from: moveObj.to,
+        to: targets[0].to,
+        color: PURPLE_ARROW,
+        opacity: 0.92,
+        width: 17,
+        animated: true,
+      });
+      legend.push({ color: PURPLE_ARROW, label: `Trampa en ${targets[0].to}` });
+    }
+    const refUci = cls.refutationPv?.[0];
+    if (refUci && refUci.length >= 4) {
+      const rFrom = refUci.slice(0, 2);
+      const rTo = refUci.slice(2, 4);
+      arrows.push({
+        from: rFrom,
+        to: rTo,
+        color: BLUE_ARROW,
+        opacity: 0.86,
+        width: 16,
+        animated: true,
+      });
+      try {
+        const cAfter = new Chess(fenAfter);
+        const refMv = cAfter.move({ from: rFrom, to: rTo, promotion: refUci[4] || undefined });
+        if (refMv) {
+          legend.push({ color: BLUE_ARROW, label: `Defensa rival: ${refMv.san}` });
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return { highlights, arrows, legend };
+  }
+
+  // 2B. BLUNDER / MISTAKE / MISS / INACCURACY:
+  //     - Green arrow: the BETTER move from fenBefore (e.g. Nf7 -> g5)
+  //     - Sky-blue arrow: opponent's punishing refutation from fenAfter (e.g. Ra1 -> e1)
+  //     - Coral red highlights on blundering piece + weakness/target square
+  if (isBadMove) {
+    const bestUci = cls.bestLinePv?.[0];
+    if (bestUci && bestUci.length >= 4) {
+      const bFrom = bestUci.slice(0, 2);
+      const bTo = bestUci.slice(2, 4);
+      if (bFrom !== moveObj.from || bTo !== moveObj.to) {
+        arrows.push({
+          from: bFrom,
+          to: bTo,
+          color: GREEN_ARROW,
+          opacity: 0.92,
+          width: 18,
+          animated: true,
+        });
+        legend.push({ color: GREEN_ARROW, label: `Mejor: ${cls.bestSan || `${bFrom}→${bTo}`}` });
+      }
+    }
+
+    const refUci = cls.refutationPv?.[0];
+    if (refUci && refUci.length >= 4) {
+      const rFrom = refUci.slice(0, 2);
+      const rTo = refUci.slice(2, 4);
+      arrows.push({
+        from: rFrom,
+        to: rTo,
+        color: BLUE_ARROW,
+        opacity: 0.88,
+        width: 17,
+        animated: true,
+      });
+      // Highlight the square the refutation attacks/lands on if it's a capture or check target
+      try {
+        const cAfter = new Chess(fenAfter);
+        const refMv = cAfter.move({ from: rFrom, to: rTo, promotion: refUci[4] || undefined });
+        if (refMv) {
+          legend.push({ color: BLUE_ARROW, label: `Castigo rival: ${refMv.san}` });
+          if (refMv.captured) {
+            addHighlight(rTo, CORAL_RED);
+          } else {
+            // Highlight the most valuable piece of the blunderer that the refutation now attacks
+            const attackedByRef = getTargetsAttackedBySquare(cAfter.fen(), rTo, refMv.color);
+            if (attackedByRef.length > 0) {
+              addHighlight(attackedByRef[0].to, CORAL_RED);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return { highlights, arrows, legend };
+  }
+
+  // 2C. BEST / GREAT / EXCELLENT:
+  //     Highlight the strongest enemy target directly attacked by the moved piece in coral red
+  //     + amber arrow from moveObj.to -> target (exact Chess.com f5 -> e6 style!)
+  if (id === 'best' || id === 'great' || id === 'excellent') {
+    const targets = getTargetsAttackedBySquare(fenAfter, moveObj.to, moveObj.color);
+    if (targets.length > 0) {
+      const primary = targets[0];
+      addHighlight(primary.to, CORAL_RED);
+      arrows.push({
+        from: moveObj.to,
+        to: primary.to,
+        color: AMBER_ARROW,
+        opacity: 0.9,
+        width: 17,
+        animated: true,
+      });
+      legend.push({ color: AMBER_ARROW, label: `Ataca ${primary.to}` });
+
+      // If it's a fork (attacks 2+ pieces/pawns), highlight the second target in coral red too!
+      if (targets.length > 1) {
+        addHighlight(targets[1].to, CORAL_RED);
+      }
+    }
+  }
+
+  return { highlights, arrows, legend };
 }

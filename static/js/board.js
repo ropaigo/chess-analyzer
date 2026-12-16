@@ -1,7 +1,7 @@
 // Interactive SVG Chessboard with click-to-move, drag-and-drop, legal moves, arrows, and classification badges.
 
 import { PIECE_SVG } from './pieces.js?v=4';
-import { getClassificationIconSvg } from './icons.js';
+import { getClassificationIconSvg } from './icons.js?v=2';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
@@ -19,6 +19,7 @@ export class ChessBoardUI {
     this.lastMove = null;
     this.badge = null; // { square, symbol, color, label }
     this.arrows = []; // Engine arrows: [{ from, to, color, opacity, width }]
+    this.autoHighlights = new Map(); // Visual analysis square highlights: sq -> rgba
     this.userArrows = []; // Right-click drawn arrows
     this.userHighlights = new Map(); // Right-click highlighted squares: sq -> color
     this.hintSquare = null; // 2-step hint: golden glow on piece to move
@@ -42,6 +43,10 @@ export class ChessBoardUI {
     this.arrowSvg.setAttribute('viewBox', '0 0 800 800');
     this.arrowSvg.classList.add('board-arrows-svg');
     this.container.appendChild(this.arrowSvg);
+
+    this.vfxLayer = document.createElement('div');
+    this.vfxLayer.className = 'board-vfx-layer';
+    this.container.appendChild(this.vfxLayer);
 
     this.promoOverlay = document.createElement('div');
     this.promoOverlay.className = 'promo-overlay hidden';
@@ -88,12 +93,20 @@ export class ChessBoardUI {
     this._renderArrows();
   }
 
-  setState(chessInstance, { lastMove = null, badge = null, arrows = null, animate = false, hintSquare = null } = {}) {
+  setState(chessInstance, { lastMove = null, badge = null, arrows = null, highlights = null, animate = false, hintSquare = null } = {}) {
     this.chess = chessInstance;
     this.lastMove = lastMove;
     this.badge = badge;
     this.hintSquare = hintSquare;
     if (arrows !== null) this.arrows = arrows;
+    if (highlights !== null) {
+      this.autoHighlights.clear();
+      for (const h of highlights) {
+        if (h?.square && h?.color) this.autoHighlights.set(h.square, h.color);
+      }
+    } else {
+      this.autoHighlights.clear();
+    }
     this.selectedSquare = null;
     this.legalTargets = [];
     this.userArrows = [];
@@ -102,6 +115,87 @@ export class ChessBoardUI {
     this.render();
     if (animate && lastMove && lastMove.from && lastMove.to) {
       this._animateMove(lastMove);
+    }
+  }
+
+  setAutoHighlights(list) {
+    this.autoHighlights.clear();
+    for (const h of list || []) {
+      if (h?.square && h?.color) this.autoHighlights.set(h.square, h.color);
+    }
+    this.render();
+  }
+
+  playMoveEffect(square, classification) {
+    if (!square || !this.vfxLayer) return;
+    const sqEl = this.gridEl.querySelector(`.square[data-square="${square}"]`);
+    if (!sqEl) return;
+
+    const c = this._squareToCenter(square);
+    const leftPct = (c.x / 800) * 100;
+    const topPct = (c.y / 800) * 100;
+
+    if (classification === 'brilliant' || classification === 'great' || classification === 'tricky') {
+      const isBril = classification === 'brilliant';
+      const isTricky = classification === 'tricky';
+      const tone = isBril ? 'brilliant' : isTricky ? 'tricky' : 'great';
+      const wrap = document.createElement('div');
+      wrap.className = `vfx-anchor vfx-${tone}`;
+      wrap.style.left = `${leftPct}%`;
+      wrap.style.top = `${topPct}%`;
+
+      // Expanding shockwave rings
+      const ring1 = document.createElement('span');
+      ring1.className = `vfx-ring ring-1 ${tone}`;
+      wrap.appendChild(ring1);
+
+      if (isBril || isTricky) {
+        const ring2 = document.createElement('span');
+        ring2.className = `vfx-ring ring-2 ${tone}`;
+        wrap.appendChild(ring2);
+      }
+
+      // Radial sparkles
+      const count = isBril ? 10 : isTricky ? 7 : 6;
+      for (let i = 0; i < count; i++) {
+        const sp = document.createElement('span');
+        sp.className = `vfx-sparkle ${tone}`;
+        const ang = (Math.PI * 2 * i) / count + (isBril ? 0.2 : 0.1);
+        const dist = isBril ? 42 + (i % 2) * 18 : isTricky ? 38 : 34;
+        sp.style.setProperty('--tx', `${Math.cos(ang) * dist}px`);
+        sp.style.setProperty('--ty', `${Math.sin(ang) * dist}px`);
+        sp.style.animationDelay = `${(i % 3) * 35}ms`;
+        wrap.appendChild(sp);
+      }
+
+      // Floating epic callout banner
+      const banner = document.createElement('div');
+      banner.className = `vfx-callout ${tone}`;
+      banner.textContent = isBril ? '!! BRILLANTE' : isTricky ? '!? TRICKY' : '! GRAN JUGADA';
+      wrap.appendChild(banner);
+
+      this.vfxLayer.appendChild(wrap);
+      setTimeout(() => wrap.remove(), 1250);
+    } else if (classification === 'blunder' || classification === 'miss') {
+      const wrap = document.createElement('div');
+      wrap.className = 'vfx-anchor vfx-blunder';
+      wrap.style.left = `${leftPct}%`;
+      wrap.style.top = `${topPct}%`;
+
+      const ring = document.createElement('span');
+      ring.className = 'vfx-ring ring-1 blunder';
+      wrap.appendChild(ring);
+      this.vfxLayer.appendChild(wrap);
+      setTimeout(() => wrap.remove(), 750);
+
+      // Subtle dramatic micro-shake on the blundering piece
+      const pieceEl = sqEl.querySelector('.piece');
+      if (pieceEl && classification === 'blunder') {
+        pieceEl.classList.remove('piece-blunder-shake');
+        void pieceEl.offsetWidth;
+        pieceEl.classList.add('piece-blunder-shake');
+        setTimeout(() => pieceEl.classList.remove('piece-blunder-shake'), 420);
+      }
     }
   }
 
@@ -186,11 +280,14 @@ export class ChessBoardUI {
         sqEl.style.boxShadow = '';
 
         const userHighlightColor = this.userHighlights.get(sqName);
+        const autoHighlightColor = this.autoHighlights.get(sqName);
         if (userHighlightColor) {
           sqEl.style.boxShadow = `inset 0 0 0 100px ${userHighlightColor}`;
+        } else if (autoHighlightColor) {
+          sqEl.style.boxShadow = `inset 0 0 0 100px ${autoHighlightColor}`;
         }
 
-        if (this.lastMove && (this.lastMove.from === sqName || this.lastMove.to === sqName)) {
+        if (this.lastMove && (this.lastMove.from === sqName || this.lastMove.to === sqName) && !autoHighlightColor) {
           sqEl.classList.add('last-move');
         }
         if (this.selectedSquare === sqName) {
@@ -224,7 +321,17 @@ export class ChessBoardUI {
         }
 
         if (this.badge && this.badge.square === sqName) {
-          html += `<div class="move-badge-svg" title="${this.badge.label}">${getClassificationIconSvg(this.badge.id, 24)}</div>`;
+          const specialCls =
+            this.badge.id === 'brilliant'
+              ? ' badge-epic-brilliant'
+              : this.badge.id === 'tricky'
+              ? ' badge-epic-tricky'
+              : this.badge.id === 'great'
+              ? ' badge-epic-great'
+              : this.badge.id === 'blunder'
+              ? ' badge-epic-blunder'
+              : '';
+          html += `<div class="move-badge-svg${specialCls}" title="${this.badge.label}">${getClassificationIconSvg(this.badge.id, 24)}</div>`;
         }
 
         sqEl.innerHTML = html;
@@ -287,6 +394,10 @@ export class ChessBoardUI {
 
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('opacity', String(opacity));
+      if (arrow.animated) {
+        g.classList.add('svg-arrow-anim');
+        g.style.animationDelay = `${i * 75}ms`;
+      }
 
       const absDx = Math.abs(dx);
       const absDy = Math.abs(dy);

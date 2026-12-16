@@ -66,6 +66,48 @@ class ChessSounds {
     this._tone(ctx, 150, 105, 0.14, 0.12, 'sine', now + 0.07);
   }
 
+  playBrilliant() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Shimmering electric-teal crystalline chord arpeggio (C6 → E6 → G6 → B6 → C7)
+    const notes = [1046.5, 1318.5, 1568.0, 1975.5, 2093.0];
+    notes.forEach((freq, i) => {
+      this._tone(ctx, freq, freq * 1.004, 0.34, 0.095 - i * 0.01, 'sine', now + i * 0.055);
+      this._tone(ctx, freq * 0.5, freq * 0.5, 0.24, 0.045, 'triangle', now + i * 0.055);
+    });
+  }
+
+  playGreat() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp heroic fifth chime (G5 → D6)
+    this._tone(ctx, 784.0, 784.0, 0.16, 0.11, 'sine', now);
+    this._tone(ctx, 1174.7, 1174.7, 0.28, 0.12, 'sine', now + 0.085);
+    this._tone(ctx, 587.3, 587.3, 0.22, 0.05, 'triangle', now + 0.085);
+  }
+
+  playBlunder() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Dramatic low double-thud
+    this._tone(ctx, 165, 118, 0.16, 0.16, 'sawtooth', now);
+    this._tone(ctx, 125, 86, 0.24, 0.15, 'triangle', now + 0.09);
+  }
+
+  playTricky() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Mysterious playful violet arpeggio (A5 → C6 → Eb6 → G6)
+    const notes = [880.0, 1046.5, 1244.5, 1568.0];
+    notes.forEach((freq, i) => {
+      this._tone(ctx, freq, freq * 1.01, 0.22, 0.085, 'triangle', now + i * 0.06);
+    });
+  }
+
   _tone(ctx, startFreq, endFreq, dur, vol, type, startTime) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();

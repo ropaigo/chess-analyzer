@@ -3,7 +3,7 @@
 
 import { Chess } from '../vendor/chess.mjs';
 import { OPENINGS_LIBRARY, getOpeningGuide } from './openings_data.js?v=2';
-import { COURSES_LIBRARY } from './courses_data.js?v=4';
+import { COURSES_LIBRARY } from './courses_data.js?v=5';
 import { GENERATIVE_MODULES } from './generators.js';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
 import { uciToSan } from './classifier.js';
