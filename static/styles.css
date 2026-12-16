@@ -2919,15 +2919,15 @@ body {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 7px;
     max-width: 660px;
     margin: 0 auto;
-    padding: 8px 8px calc(78px + env(safe-area-inset-bottom));
+    padding: 6px 8px calc(76px + env(safe-area-inset-bottom));
   }
 
   .board-col {
     width: 100%;
-    gap: 5px;
+    gap: 4px;
   }
 
   .board-stage {
@@ -2940,23 +2940,23 @@ body {
   }
 
   .player-strip {
-    padding: 2px 2px;
+    padding: 1px 2px;
   }
 
   .player-avatar {
-    width: 26px;
-    height: 26px;
-    font-size: 14px;
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
   }
 
   .player-name {
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .board-footer {
     flex-wrap: wrap;
-    gap: 6px;
-    padding-top: 2px;
+    gap: 5px;
+    padding-top: 1px;
   }
 
   .board-tools {
@@ -2968,9 +2968,9 @@ body {
 
   .tool-btn {
     justify-content: center;
-    padding: 7px 3px;
+    padding: 5px 3px;
     font-size: 10.5px;
-    min-height: 34px;
+    min-height: 30px;
   }
 
   .sidebar {
@@ -2981,10 +2981,55 @@ body {
     border-radius: 10px;
   }
 
-  .sidebar-body {
+  /* Move playback & Next-Key-Move controls right under the board so you NEVER have to scroll to step moves! */
+  #view-analyzer {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #view-analyzer .playback-footer {
+    order: -3;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+    padding: 7px 8px;
+    gap: 6px;
+    background: var(--panel-deep);
+    border-radius: 10px 10px 0 0;
+  }
+
+  #view-analyzer .play-btn {
+    min-height: 40px;
+    font-size: 16px;
+  }
+
+  #view-analyzer .key-move-bar {
+    order: -2;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 8px;
+    background: var(--panel);
+  }
+
+  #view-analyzer .key-nav-next,
+  #view-analyzer .key-nav-prev {
+    min-height: 36px;
+    font-size: 12.5px;
+  }
+
+  #view-analyzer .sidebar-tabs {
+    order: -1;
+  }
+
+  #view-analyzer .sidebar-body {
+    order: 0;
     overflow: visible;
     max-height: none;
-    padding: 11px;
+    padding: 10px;
+  }
+
+  .btn-review-cta {
+    padding: 9px 12px;
+    font-size: 13.5px;
   }
 
   .sidebar-footer {
