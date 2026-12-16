@@ -8,6 +8,66 @@ import { GENERATIVE_MODULES } from './generators.js';
 
 const LOCAL_KEY = 'sf19_persistent_memory_v1';
 const LEGACY_TRAINER_KEY = 'sf19_trainer_progress_v2';
+const IDB_NAME = 'sf19_chess_memory_db';
+const IDB_STORE = 'kv';
+const IDB_KEY = 'memory_v1';
+
+function hasLocalBackend() {
+  const h = window.location.hostname || '';
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h.startsWith('192.168.') ||
+    h.startsWith('10.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)
+  );
+}
+
+function openMemoryIDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('No IndexedDB'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbRead() {
+  try {
+    const db = await openMemoryIDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbWrite(value) {
+  try {
+    const db = await openMemoryIDB();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
 
 function todayISO() {
   const d = new Date();
@@ -26,6 +86,7 @@ function defaultState() {
     },
     lastGame: null, // { pgn, fen, currentPly, flipped }
     gamesHistory: [], // newest first, up to 100
+    deletedGameIds: {}, // tombstones so deleted games stay deleted across merges
     trainer: {
       openings: {},
       lessons: {},
@@ -49,12 +110,34 @@ function defaultState() {
   };
 }
 
+function mergeGamesHistory(baseList, incomingList, deletedMap) {
+  const byId = new Map();
+  for (const g of baseList || []) {
+    if (g?.id && !deletedMap[g.id]) byId.set(g.id, g);
+  }
+  for (const g of incomingList || []) {
+    if (g?.id && !deletedMap[g.id]) {
+      const prev = byId.get(g.id);
+      if (!prev || (g.date || '') >= (prev.date || '')) {
+        byId.set(g.id, g);
+      }
+    }
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+    .slice(0, 100);
+}
+
 function mergeDeep(base, incoming) {
   if (!incoming || typeof incoming !== 'object') return base;
   const out = { ...base };
   if (incoming.prefs) out.prefs = { ...base.prefs, ...incoming.prefs };
-  if (incoming.lastGame !== undefined) out.lastGame = incoming.lastGame;
-  if (Array.isArray(incoming.gamesHistory)) out.gamesHistory = incoming.gamesHistory;
+  if (incoming.lastGame !== undefined && incoming.lastGame !== null) out.lastGame = incoming.lastGame;
+  const mergedDeleted = { ...(base.deletedGameIds || {}), ...(incoming.deletedGameIds || {}) };
+  out.deletedGameIds = mergedDeleted;
+  if (Array.isArray(incoming.gamesHistory)) {
+    out.gamesHistory = mergeGamesHistory(base.gamesHistory, incoming.gamesHistory, mergedDeleted);
+  }
   if (incoming.trainer) {
     out.trainer = {
       openings: { ...base.trainer.openings, ...(incoming.trainer.openings || {}) },
@@ -80,16 +163,16 @@ export class MemoryStore {
     this.state = defaultState();
     this._saveTimer = null;
     this._loaded = false;
+    // Read localStorage synchronously right away so state is NEVER empty during early UI interactions!
+    this._loadLocalSync();
   }
 
-  async init() {
-    // 1. Read local backup first (instant)
+  _loadLocalSync() {
     try {
       const localRaw = localStorage.getItem(LOCAL_KEY);
       if (localRaw) {
         this.state = mergeDeep(this.state, JSON.parse(localRaw));
       }
-      // Migrate any legacy trainer progress seamlessly
       const legacyRaw = localStorage.getItem(LEGACY_TRAINER_KEY);
       if (legacyRaw) {
         const leg = JSON.parse(legacyRaw);
@@ -98,18 +181,34 @@ export class MemoryStore {
     } catch {
       // ignore
     }
+  }
 
-    // 2. Read authoritative disk storage from server.py (/api/storage)
-    try {
-      const resp = await fetch('/api/storage');
-      if (resp.ok) {
-        const json = await resp.json();
-        if (json?.data && Object.keys(json.data).length > 0) {
-          this.state = mergeDeep(this.state, json.data);
+  async init() {
+    // Request persistent non-evictable storage on Android Chrome (Samsung) & iOS/iPadOS
+    if (navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+
+    // 1. Read localStorage + IndexedDB durable device backup and union-merge them
+    this._loadLocalSync();
+    const idbData = await idbRead();
+    if (idbData && typeof idbData === 'object') {
+      this.state = mergeDeep(this.state, idbData);
+    }
+
+    // 2. Only read disk storage from server.py when running on local Mac/LAN (not on GitHub Pages)
+    if (hasLocalBackend()) {
+      try {
+        const resp = await fetch('/api/storage');
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json?.data && Object.keys(json.data).length > 0) {
+            this.state = mergeDeep(this.state, json.data);
+          }
         }
+      } catch {
+        // Offline / static mode fallback: localStorage + IndexedDB still work!
       }
-    } catch {
-      // Offline / static mode fallback: localStorage still works!
     }
 
     // Seed one real Tricky Move (!?) example game into History (once, removable anytime)
@@ -121,7 +220,6 @@ export class MemoryStore {
 
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Bc5 5. Nxf7 Bxf2+ 6. Kxf2 Nxe4+ 7. Kg1 Qh4 8. g3 Nxg3 9. Nxh8 Qd4+ 10. Kg2 Qxc4 11. hxg3 Qe4+ 12. Kh2 d5 0-1`;
       const demoId = `Ejemplo_Italiana|${this.state.prefs.username || 'Ropaigoo'}|24|${demoPgn.slice(-40)}`;
-      // Remove any older duplicate Traxler demo first
       this.state.gamesHistory = this.state.gamesHistory.filter(
         (g) => g.id !== 'demo-tricky-traxler-v1' && g.white !== 'Ejemplo_Italiana'
       );
@@ -140,32 +238,41 @@ export class MemoryStore {
         pgn: demoPgn,
       });
       this.state.prefs.seededTrickyDemoV2 = true;
-      this.save();
     }
 
     this._loaded = true;
-    this._persistLocal();
+    this._persistDevice();
+    if (hasLocalBackend()) {
+      this._pushToServer();
+    }
     return this.state;
   }
 
-  _persistLocal() {
+  _persistDevice() {
     try {
       localStorage.setItem(LOCAL_KEY, JSON.stringify(this.state));
     } catch {
-      // ignore
+      // If localStorage is full/blocked, IndexedDB still holds the full memory!
     }
+    idbWrite(this.state);
+  }
+
+  _pushToServer() {
+    if (!hasLocalBackend()) return;
+    fetch('/api/storage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.state),
+    }).catch(() => {});
   }
 
   save() {
-    this._persistLocal();
+    this._persistDevice();
+    if (!hasLocalBackend()) return;
     if (this._saveTimer) clearTimeout(this._saveTimer);
     this._saveTimer = setTimeout(() => {
       this._saveTimer = null;
-      fetch('/api/storage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(this.state),
-      }).catch(() => {});
+      this._pushToServer();
     }, 250);
   }
 
@@ -234,6 +341,8 @@ export class MemoryStore {
   }
 
   deleteHistoryGame(id) {
+    if (!this.state.deletedGameIds) this.state.deletedGameIds = {};
+    this.state.deletedGameIds[id] = true;
     this.state.gamesHistory = this.state.gamesHistory.filter((g) => g.id !== id);
     this.save();
   }

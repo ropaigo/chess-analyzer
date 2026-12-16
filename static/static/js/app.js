@@ -16,7 +16,7 @@ import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js?v=2';
 import { sounds } from './sounds.js?v=4';
 import { TrainerController } from './trainer.js?v=9';
 import { PuzzlesController } from './puzzles.js?v=7';
-import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=10';
+import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=11';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -508,7 +508,7 @@ class ChessAnalyzerApp {
             this.opening = detectOpening(this.moves.map((m) => m.uci));
           }
           sounds.playMove(enriched);
-          this.renderAll({ animateMove: true, triggerVfx: this.currentPly === target });
+          this.renderAll({ animateMove: true });
         }
       }
     } finally {
@@ -568,6 +568,9 @@ class ChessAnalyzerApp {
     }
     if (this.trainer) {
       this.trainer.progress = this.store.state.trainer;
+    }
+    if (this.appMode === 'stats') {
+      this._renderStatsView();
     }
     // Restore last game if present
     const last = this.store.state.lastGame;
@@ -704,6 +707,21 @@ class ChessAnalyzerApp {
     document.getElementById('btn-modal-export-mem')?.addEventListener('click', triggerExport);
     document.getElementById('btn-import-memory')?.addEventListener('click', triggerImport);
     document.getElementById('btn-modal-import-mem')?.addEventListener('click', triggerImport);
+    document.getElementById('btn-force-update')?.addEventListener('click', async () => {
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update().catch(() => {})));
+        }
+      } catch {
+        // ignore
+      }
+      window.location.reload();
+    });
     if (fileInputMem) {
       fileInputMem.onchange = (e) => {
         const file = e.target.files?.[0];
