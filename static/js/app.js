@@ -1,5 +1,5 @@
 import { Chess } from '../vendor/chess.mjs';
-import { StockfishEngine, formatEval } from './engine.js?v=2';
+import { StockfishEngine, formatEval } from './engine.js?v=3';
 import {
   CLASSIFICATIONS,
   classifyMove,
@@ -11,7 +11,7 @@ import {
   summarizeGame,
 } from './classifier.js?v=12';
 import { ChessBoardUI } from './board.js?v=6';
-import { EvalGraph } from './graph.js?v=2';
+import { EvalGraph } from './graph.js?v=3';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js?v=2';
 import { sounds } from './sounds.js?v=4';
 import { TrainerController } from './trainer.js?v=9';
@@ -92,6 +92,7 @@ class ChessAnalyzerApp {
     this.showEvalBar = true;
     this.visualMode = true;
     this._visualAnnotations = null;
+    this._lastEvalLine = null;
     this.hoveredLineIdx = null;
     this.isAnalyzingGame = false;
     this.cancelBatch = false;
@@ -942,6 +943,8 @@ class ChessAnalyzerApp {
   }
 
   loadEmptyGame() {
+    this.engine.newGame();
+    this._lastEvalLine = null;
     this.startFen = START_FEN;
     this.moves = [];
     this.fens = [START_FEN];
@@ -963,6 +966,8 @@ class ChessAnalyzerApp {
   loadFromText(rawText, { skipPersist = false } = {}) {
     if (this.appMode !== 'analyzer') this.setAppMode('analyzer');
     this.stopAutoPlay();
+    this.engine.newGame();
+    this._lastEvalLine = null;
     this.cancelFullAnalysis();
     const text = rawText.trim();
 
@@ -1220,7 +1225,7 @@ class ChessAnalyzerApp {
       this._navTimer = setTimeout(() => {
         this._navTimer = null;
         this.analyzeCurrentPosition(false);
-      }, 90);
+      }, 170);
     }
   }
 
@@ -1257,7 +1262,12 @@ class ChessAnalyzerApp {
     const fen = this.fens[ply];
     const existing = this.evals[ply];
 
-    if (!force && existing && existing.depth >= this.depth && existing.lines.length >= Math.min(this.multiPV, 1)) {
+    const isAlreadySolved =
+      existing &&
+      (existing.isTerminal ||
+        existing.lines?.[0]?.mateWhite != null ||
+        (existing.depth >= this.depth && existing.lines.length >= 1));
+    if (!force && isAlreadySolved) {
       this._renderEvalBar(existing);
       this._renderPvLines(existing, fen);
       this._renderBoardArrows();
@@ -1296,6 +1306,16 @@ class ChessAnalyzerApp {
         multiPV: this.multiPV,
         onUpdate: (partial) => {
           if (this.currentPly !== ply || this.isAnalyzingGame) return;
+          if (!partial?.lines?.[0]) return;
+          const prev = this.evals[ply];
+          // Never overwrite a deeper existing eval with a shallow depth-1..5 partial (prevents 0.0 flicker!)
+          if (prev && prev.fen === fen && prev.depth > partial.depth && partial.lines[0].mateWhite == null) {
+            return;
+          }
+          // Skip noisy depth 1-3 cp jitter if we have no mate yet (prevents jumpy eval bar on mobile)
+          if (partial.depth < 4 && partial.lines[0].mateWhite == null && this._lastEvalLine) {
+            return;
+          }
           this.evals[ply] = partial;
           this._renderEvalBar(partial);
           this._renderPvLines(partial, fen);
@@ -1491,6 +1511,10 @@ class ChessAnalyzerApp {
   renderAll({ animateMove = false, triggerVfx = false } = {}) {
     const fen = this.fens[this.currentPly];
     const chess = new Chess(fen);
+    // Instantly recognize checkmate/stalemate on the board in 0ms (never show 0.0 on a mate!)
+    if (chess.isGameOver() && !this.evals[this.currentPly]) {
+      this.evals[this.currentPly] = this._terminalEval(chess, fen);
+    }
     const lastMove = this.currentPly > 0 ? this.moves[this.currentPly - 1] : null;
     const cls = this.currentPly > 0 ? this.classifications[this.currentPly] : null;
 
@@ -1602,7 +1626,17 @@ class ChessAnalyzerApp {
   _renderEvalBar(evalResult) {
     const curFen = this.fens[this.currentPly];
     const valid = evalResult && (!evalResult.fen || evalResult.fen === curFen) ? evalResult : null;
-    const line = valid?.lines?.[0];
+    let line = valid?.lines?.[0] || null;
+
+    if (line) {
+      this._lastEvalLine = line;
+    } else if (this.currentPly === 0 && this.startFen === START_FEN) {
+      this._lastEvalLine = null;
+    } else if (this._lastEvalLine) {
+      // Preserve last valid eval smoothly while Stockfish thinks on mobile (never slam to 0.0!)
+      line = this._lastEvalLine;
+    }
+
     const cp = line?.cpWhite ?? 0;
     const winWhite = cpToWinProb(cp); // 0..100
     const scoreText = line ? formatEval(line) : '0.0';
@@ -1627,6 +1661,7 @@ class ChessAnalyzerApp {
     const summary = summarizeGame(this.classifications.filter(Boolean));
     const fen = this.fens[this.currentPly];
     const mat = this._materialDiff(fen);
+    const sideToMove = (fen.split(' ')[1] || 'w');
 
     const whiteLabel = this.players.white + (this.players.whiteElo ? ` (${this.players.whiteElo})` : '');
     const blackLabel = this.players.black + (this.players.blackElo ? ` (${this.players.blackElo})` : '');
@@ -1634,32 +1669,34 @@ class ChessAnalyzerApp {
     const bAcc = summary.blackAccuracy !== null ? `${summary.blackAccuracy.toFixed(1)}%` : '';
     const wMat = mat > 0 ? `+${mat}` : '';
     const bMat = mat < 0 ? `+${Math.abs(mat)}` : '';
+    const wTurnCls = sideToMove === 'w' ? ' turn-active' : '';
+    const bTurnCls = sideToMove === 'b' ? ' turn-active' : '';
 
     if (!this.board.flipped) {
       this.el.topPlayerName.textContent = blackLabel;
       this.el.topPlayerAvatar.textContent = '♚';
-      this.el.topPlayerAvatar.className = 'player-avatar dark';
+      this.el.topPlayerAvatar.className = `player-avatar dark${bTurnCls}`;
       this.el.topPlayerAcc.textContent = bAcc;
       this.el.topPlayerAcc.className = `acc-pill dark${bAcc ? '' : ' hidden'}`;
       this.el.topPlayerMat.textContent = bMat;
 
       this.el.bottomPlayerName.textContent = whiteLabel;
       this.el.bottomPlayerAvatar.textContent = '♔';
-      this.el.bottomPlayerAvatar.className = 'player-avatar light';
+      this.el.bottomPlayerAvatar.className = `player-avatar light${wTurnCls}`;
       this.el.bottomPlayerAcc.textContent = wAcc;
       this.el.bottomPlayerAcc.className = `acc-pill light${wAcc ? '' : ' hidden'}`;
       this.el.bottomPlayerMat.textContent = wMat;
     } else {
       this.el.topPlayerName.textContent = whiteLabel;
       this.el.topPlayerAvatar.textContent = '♔';
-      this.el.topPlayerAvatar.className = 'player-avatar light';
+      this.el.topPlayerAvatar.className = `player-avatar light${wTurnCls}`;
       this.el.topPlayerAcc.textContent = wAcc;
       this.el.topPlayerAcc.className = `acc-pill light${wAcc ? '' : ' hidden'}`;
       this.el.topPlayerMat.textContent = wMat;
 
       this.el.bottomPlayerName.textContent = blackLabel;
       this.el.bottomPlayerAvatar.textContent = '♚';
-      this.el.bottomPlayerAvatar.className = 'player-avatar dark';
+      this.el.bottomPlayerAvatar.className = `player-avatar dark${bTurnCls}`;
       this.el.bottomPlayerAcc.textContent = bAcc;
       this.el.bottomPlayerAcc.className = `acc-pill dark${bAcc ? '' : ' hidden'}`;
       this.el.bottomPlayerMat.textContent = bMat;

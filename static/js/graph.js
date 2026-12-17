@@ -1,7 +1,7 @@
 // Interactive SVG Evaluation Graph (Chess.com-style clean white-on-dark advantage curve)
 
 import { cpToWinProb } from './classifier.js';
-import { formatEval } from './engine.js?v=2';
+import { formatEval } from './engine.js?v=3';
 
 export class EvalGraph {
   constructor(containerEl, { onSelectPly } = {}) {

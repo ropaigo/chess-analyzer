@@ -91,6 +91,13 @@ export class StockfishEngine {
     }
   }
 
+  newGame() {
+    if (this.worker && this.ready) {
+      this.stop();
+      this.worker.postMessage('ucinewgame');
+    }
+  }
+
   /**
    * Analyze a single FEN position safely.
    * Waits for any previous search to fully stop (`stop` + `isready` -> `readyok`)
@@ -124,19 +131,67 @@ export class StockfishEngine {
     const turn = fen.split(' ')[1] || 'w';
     const turnMult = turn === 'w' ? 1 : -1;
 
-    // Precompute legal UCI moves for this exact FEN to reject any stale info line from another turn/position
+    // Precompute legal UCI moves for this exact FEN to:
+    // 1) Reject any stale info line from another turn/position (prevents +11 <-> -11 turn flips)
+    // 2) Clamp MultiPV to actual legal moves (prevents Stockfish hanging/dropping mate on forced replies)
+    // 3) Detect immediate Mate-in-1 in <0.5ms so Stockfish NEVER misses or delays M1 on mobile!
     let legalUci = null;
+    let instantMateUci = null;
     try {
       const c = new Chess(fen);
-      legalUci = new Set(c.moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion || '')));
+      const verboseMoves = c.moves({ verbose: true });
+      legalUci = new Set(verboseMoves.map((m) => m.from + m.to + (m.promotion || '')));
+      const m1 = verboseMoves.find((m) => m.san.endsWith('#'));
+      if (m1) instantMateUci = m1.from + m1.to + (m1.promotion || '');
     } catch {
       legalUci = null;
+    }
+
+    const effectiveMultiPV = Math.min(multiPV, Math.max(1, legalUci ? legalUci.size : 1));
+
+    // If there is an immediate forced Mate-in-1 and caller only needs 1 line (or only 1 legal move),
+    // return instantly without waiting for WASM search!
+    if (instantMateUci && effectiveMultiPV === 1) {
+      const mateWhite = 1 * turnMult;
+      const line = {
+        depth,
+        multipv: 1,
+        scoreType: 'mate',
+        rawScore: 1,
+        cpWhite: mateWhite > 0 ? 9990 : -9990,
+        mateWhite,
+        nodes: 1,
+        pv: [instantMateUci],
+      };
+      return {
+        fen,
+        depth,
+        nodes: 1,
+        lines: [line],
+        bestMove: instantMateUci,
+        cancelled: false,
+      };
     }
 
     return new Promise((resolve) => {
       const linesMap = new Map();
       let maxDepth = 0;
       let nodes = 0;
+
+      // Seed instant Mate-in-1 into multipv 1 immediately so even while MultiPV 2/3 compute, M1 is NEVER missed!
+      if (instantMateUci) {
+        const mateWhite = 1 * turnMult;
+        linesMap.set(1, {
+          depth: 1,
+          multipv: 1,
+          scoreType: 'mate',
+          rawScore: 1,
+          cpWhite: mateWhite > 0 ? 9990 : -9990,
+          mateWhite,
+          nodes: 1,
+          pv: [instantMateUci],
+        });
+      }
 
       const search = {
         id: myId,
@@ -150,13 +205,13 @@ export class StockfishEngine {
         getResult: () => {
           const sorted = Array.from(linesMap.values())
             .sort((a, b) => a.multipv - b.multipv)
-            .slice(0, multiPV);
+            .slice(0, effectiveMultiPV);
           return {
             fen,
-            depth: maxDepth,
+            depth: Math.max(maxDepth, instantMateUci ? depth : 0),
             nodes,
             lines: sorted,
-            bestMove: sorted[0]?.pv?.[0] || null,
+            bestMove: sorted[0]?.pv?.[0] || instantMateUci || null,
             cancelled: search.cancelled,
           };
         },
@@ -166,10 +221,20 @@ export class StockfishEngine {
           if (!parsed || !parsed.pv || parsed.pv.length === 0) return;
           // Reject any info line whose first move isn't legal in this exact FEN (prevents +11 <-> -11 turn flips!)
           if (legalUci && !legalUci.has(parsed.pv[0])) return;
+          // If this line is a bound (upperbound/lowerbound), only store it if we don't already have an exact score at >= depth for this multipv
+          const prevLine = linesMap.get(parsed.multipv);
+          if (parsed.isBound && prevLine && !prevLine.isBound && prevLine.depth >= parsed.depth) {
+            return;
+          }
+          // Never overwrite a verified instant Mate-in-1 on multipv 1 with a non-M1 score!
+          if (instantMateUci && parsed.multipv === 1 && !(parsed.scoreType === 'mate' && parsed.rawScore === 1)) {
+            return;
+          }
           if (parsed.depth > maxDepth) maxDepth = parsed.depth;
           if (parsed.nodes) nodes = parsed.nodes;
           linesMap.set(parsed.multipv, parsed);
-          if (onUpdate) {
+          // Only emit onUpdate once multipv 1 exists (so multipv 2/3 can NEVER jump the eval bar to 0.0!)
+          if (onUpdate && linesMap.has(1)) {
             onUpdate(search.getResult());
           }
         },
@@ -189,7 +254,7 @@ export class StockfishEngine {
 
       this.currentSearch = search;
       this.worker.postMessage('setoption name Skill Level value 20');
-      this.worker.postMessage(`setoption name MultiPV value ${multiPV}`);
+      this.worker.postMessage(`setoption name MultiPV value ${effectiveMultiPV}`);
       this.worker.postMessage(`position fen ${fen}`);
       this.worker.postMessage(`go depth ${depth}`);
     });
@@ -297,7 +362,9 @@ export class StockfishEngine {
 }
 
 function parseInfoLine(line, turnMult) {
-  if (line.includes('upperbound') || line.includes('lowerbound')) return null;
+  const isBound = line.includes('upperbound') || line.includes('lowerbound');
+  // Drop cp bounds (noisy), but KEEP mate bounds so forced mates are NEVER silently dropped!
+  if (isBound && !line.includes('score mate')) return null;
 
   const depthMatch = line.match(/\bdepth\s+(\d+)/);
   const multipvMatch = line.match(/\bmultipv\s+(\d+)/);
@@ -332,6 +399,7 @@ function parseInfoLine(line, turnMult) {
     rawScore,
     cpWhite,
     mateWhite,
+    isBound,
     nodes,
     pv,
   };

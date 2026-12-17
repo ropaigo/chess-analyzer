@@ -3856,3 +3856,8 @@ body {
   background: var(--green-hover);
   transform: translateY(-1px);
 }
+
+/* Active Turn Indicator on Player Avatar */
+.player-avatar.turn-active {
+  box-shadow: 0 0 0 2px var(--green), 0 0 10px rgba(129, 182, 76, 0.55);
+}
