@@ -1,5 +1,5 @@
 // Stockfish 19 Chess Analyzer — Offline-Capable PWA Service Worker
-const CACHE_NAME = 'sf19-pwa-v13';
+const CACHE_NAME = 'sf19-pwa-v15';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -16,7 +16,7 @@ import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js?v=2';
 import { sounds } from './sounds.js?v=4';
 import { TrainerController } from './trainer.js?v=9';
 import { PuzzlesController } from './puzzles.js?v=7';
-import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=11';
+import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=13';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -333,10 +333,31 @@ class ChessAnalyzerApp {
   }
 
   _renderStatsView() {
+    const orientForUser = (g) => {
+      const u = (this.store.state.prefs?.username || '').trim().toLowerCase();
+      if (u && g?.black && g.black.toLowerCase() === u && g.white?.toLowerCase() !== u) {
+        this.board.setFlipped(true);
+      } else if (u && g?.white && g.white.toLowerCase() === u) {
+        this.board.setFlipped(false);
+      }
+      this._renderPlayerBars();
+      this._renderEvalBar(this.evals[this.currentPly]);
+    };
+
     renderStatsDashboard(this.el.viewStats, this.store, {
       onLoadGame: (g) => {
         this.setAppMode('analyzer');
-        if (g?.pgn) this.loadFromText(g.pgn);
+        if (g?.pgn) {
+          this.loadFromText(g.pgn);
+          orientForUser(g);
+        }
+      },
+      onAnalyzeGame: (g) => {
+        this.setAppMode('analyzer');
+        if (g?.pgn && this.loadFromText(g.pgn)) {
+          orientForUser(g);
+          setTimeout(() => this.analyzeFullGame(), 120);
+        }
       },
       onDeleteGame: (id) => {
         this.store.deleteHistoryGame(id);

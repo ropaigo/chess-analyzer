@@ -87,6 +87,11 @@ function defaultState() {
     lastGame: null, // { pgn, fen, currentPly, flipped }
     gamesHistory: [], // newest first, up to 100
     deletedGameIds: {}, // tombstones so deleted games stay deleted across merges
+    chesscomFeed: {
+      username: '',
+      updatedAt: null,
+      games: [],
+    },
     trainer: {
       openings: {},
       lessons: {},
@@ -137,6 +142,11 @@ function mergeDeep(base, incoming) {
   out.deletedGameIds = mergedDeleted;
   if (Array.isArray(incoming.gamesHistory)) {
     out.gamesHistory = mergeGamesHistory(base.gamesHistory, incoming.gamesHistory, mergedDeleted);
+  }
+  if (incoming.chesscomFeed && Array.isArray(incoming.chesscomFeed.games)) {
+    if (!base.chesscomFeed?.updatedAt || (incoming.chesscomFeed.updatedAt || '') >= (base.chesscomFeed.updatedAt || '')) {
+      out.chesscomFeed = incoming.chesscomFeed;
+    }
   }
   if (incoming.trainer) {
     out.trainer = {
@@ -399,10 +409,96 @@ export function getUserGamePerspective(g, username) {
   return { userSide, outcome, userAcc, oppAcc, userCounts, oppName };
 }
 
-let _statsSubTab = 'history'; // 'history' | 'overview'
+let _statsSubTab = 'chesscom'; // 'chesscom' | 'history' | 'overview'
 let _histFilter = 'all'; // 'all' | 'win' | 'loss' | 'draw'
+let _ccSyncState = { loading: false, error: null, autoFetchedFor: '' };
 
-export function renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteGame } = {}) {
+export async function fetchChesscomRecentGames(username, limit = 20) {
+  const user = (username || '').trim().toLowerCase();
+  if (!user) return [];
+
+  // Prefer local proxy on Mac/LAN if available; go straight to Chess.com public CORS API on GitHub Pages
+  if (hasLocalBackend()) {
+    try {
+      const resp = await fetch(`/api/chesscom/user?username=${encodeURIComponent(user)}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data?.games) && data.games.length > 0) {
+          return data.games.slice(0, limit);
+        }
+      }
+    } catch {
+      // Fallback to direct Chess.com public API
+    }
+  }
+
+  const archResp = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
+  if (!archResp.ok) {
+    throw new Error(
+      archResp.status === 404
+        ? `Usuario «${username}» no encontrado en Chess.com.`
+        : `Error HTTP ${archResp.status} al conectar con Chess.com.`
+    );
+  }
+  const archData = await archResp.json();
+  const archives = (archData.archives || []).slice(-2).reverse();
+  const collected = [];
+  for (const aUrl of archives) {
+    const mr = await fetch(aUrl);
+    if (!mr.ok) continue;
+    const mData = await mr.json();
+    const monthGames = (mData.games || []).slice().reverse();
+    for (const g of monthGames) {
+      if (!g.pgn) continue;
+      const w = g.white || {};
+      const b = g.black || {};
+      const result = w.result === 'win' ? '1-0' : b.result === 'win' ? '0-1' : '1/2-1/2';
+      collected.push({
+        id: g.url || `${w.username}|${b.username}|${g.end_time}`,
+        white: w.username || 'Blancas',
+        whiteElo: w.rating || '',
+        black: b.username || 'Negras',
+        blackElo: b.rating || '',
+        result,
+        speed: g.time_class || '',
+        opening: '',
+        createdAt: (g.end_time || 0) * 1000,
+        pgn: g.pgn,
+      });
+      if (collected.length >= limit) break;
+    }
+    if (collected.length >= limit) break;
+  }
+  return collected;
+}
+
+function normalizePgnMoves(pgn) {
+  return (pgn || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\d+\.(\.\.)?/g, ' ')
+    .replace(/(1-0|0-1|1\/2-1\/2|\*)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findAnalyzedMatch(ccGame, analyzedGames) {
+  if (!ccGame || !analyzedGames?.length) return null;
+  const wL = (ccGame.white || '').toLowerCase();
+  const bL = (ccGame.black || '').toLowerCase();
+  const ccMoves = normalizePgnMoves(ccGame.pgn);
+  return (
+    analyzedGames.find((ag) => {
+      if ((ag.white || '').toLowerCase() !== wL || (ag.black || '').toLowerCase() !== bL) return false;
+      if (ag.result && ccGame.result && ag.result !== ccGame.result) return false;
+      const agMoves = normalizePgnMoves(ag.pgn);
+      return ccMoves && agMoves && agMoves === ccMoves;
+    }) || null
+  );
+}
+
+export function renderStatsDashboard(containerEl, store, { onLoadGame, onAnalyzeGame, onDeleteGame } = {}) {
   const st = store.state;
   const username = st.prefs?.username || 'Ropaigoo';
   const games = st.gamesHistory || [];
@@ -616,16 +712,145 @@ export function renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteG
     </div>
   `;
 
+  const syncChesscomNow = async () => {
+    if (_ccSyncState.loading) return;
+    _ccSyncState.loading = true;
+    _ccSyncState.error = null;
+    _ccSyncState.autoFetchedFor = username.toLowerCase();
+    renderStatsDashboard(containerEl, store, { onLoadGame, onAnalyzeGame, onDeleteGame });
+    try {
+      const fresh = await fetchChesscomRecentGames(username, 20);
+      store.state.chesscomFeed = {
+        username,
+        updatedAt: new Date().toISOString(),
+        games: fresh,
+      };
+      store.save();
+    } catch (e) {
+      _ccSyncState.error = e.message || 'No se pudo conectar con Chess.com.';
+    } finally {
+      _ccSyncState.loading = false;
+      renderStatsDashboard(containerEl, store, { onLoadGame, onAnalyzeGame, onDeleteGame });
+    }
+  };
+
+  // Auto-sync once per session when opening Chess.com tab for this linked username
+  const feed = st.chesscomFeed || { username: '', updatedAt: null, games: [] };
+  const feedMatchesUser = (feed.username || '').toLowerCase() === username.toLowerCase();
+  const ccGames = feedMatchesUser ? feed.games || [] : [];
+  const lastSyncStr =
+    feedMatchesUser && feed.updatedAt ? formatRelativeSync(feed.updatedAt) : 'Sin sincronizar';
+
+  if (
+    _statsSubTab === 'chesscom' &&
+    !_ccSyncState.loading &&
+    _ccSyncState.autoFetchedFor !== username.toLowerCase()
+  ) {
+    setTimeout(() => syncChesscomNow(), 20);
+  }
+
+  const ccListHtml = _ccSyncState.error
+    ? `<div class="import-error">${_ccSyncState.error}</div>`
+    : ccGames.length
+    ? ccGames
+        .map((cg, idx) => {
+          const analyzed = findAnalyzedMatch(cg, games);
+          const p = getUserGamePerspective(
+            {
+              white: cg.white,
+              black: cg.black,
+              result: cg.result,
+              whiteAccuracy: analyzed?.whiteAccuracy ?? null,
+              blackAccuracy: analyzed?.blackAccuracy ?? null,
+              whiteCounts: analyzed?.whiteCounts ?? null,
+              blackCounts: analyzed?.blackCounts ?? null,
+            },
+            username
+          );
+          const dateStr = cg.createdAt ? formatShortDate(new Date(cg.createdAt).toISOString()) : '';
+          const outcomeLabel =
+            p.outcome === 'win'
+              ? 'VICTORIA'
+              : p.outcome === 'loss'
+              ? 'DERROTA'
+              : p.outcome === 'draw'
+              ? 'TABLAS'
+              : cg.result || 'PARTIDA';
+          const outcomeCls = p.outcome;
+          const sideIcon = p.userSide === 'w' ? '♔' : p.userSide === 'b' ? '♚' : '♟';
+          const oppElo = p.userSide === 'w' ? cg.blackElo : cg.whiteElo;
+          const speedMap = { rapid: 'Rápida', blitz: 'Blitz', bullet: 'Bala', daily: 'Diaria' };
+          const speedLabel = speedMap[cg.speed] || cg.speed || '';
+
+          let rightHtml = '';
+          let chipsHtml = '';
+          if (analyzed && p.userAcc != null) {
+            const accTone = p.userAcc >= 80 ? 'high' : p.userAcc >= 60 ? 'mid' : 'low';
+            rightHtml = `
+              <div class="vh-acc-box ${accTone}">
+                <div class="vh-acc-main">${p.userAcc.toFixed(1)}%</div>
+                <div class="vh-acc-sub">${p.oppAcc != null ? `rival ${p.oppAcc.toFixed(0)}%` : 'analizada'}</div>
+              </div>
+            `;
+            const c = p.userCounts || {};
+            const chips = [];
+            if (c.brilliant) chips.push(`<span class="vh-chip" style="color:#26c2a3">!! ${c.brilliant}</span>`);
+            if (c.great) chips.push(`<span class="vh-chip" style="color:#5c8bb0">! ${c.great}</span>`);
+            if (c.tricky) chips.push(`<span class="vh-chip" style="color:#c084fc">!? ${c.tricky}</span>`);
+            if (c.blunder) chips.push(`<span class="vh-chip" style="color:#ff7769">?? ${c.blunder}</span>`);
+            if (chips.length) chipsHtml = `<div class="vh-chips">${chips.join('')}</div>`;
+          } else {
+            rightHtml = `<button class="vh-analyze-btn" data-cc-analyze="${idx}" title="Cargar y analizar ahora con Stockfish 19">⚡ Analizar</button>`;
+          }
+
+          return `
+            <div class="vh-card cc-card outcome-${outcomeCls}" data-cc-idx="${idx}">
+              <div class="vh-left">
+                <div class="vh-top-row">
+                  <span class="vh-outcome-badge ${outcomeCls}">${outcomeLabel}</span>
+                  <span class="vh-date">${dateStr}${speedLabel ? ` · ${speedLabel}` : ''}</span>
+                </div>
+                <div class="vh-players">
+                  <span class="vh-me">${sideIcon} ${username}</span>
+                  <span class="rg-vs">vs</span>
+                  <span class="vh-opp">${p.oppName || (p.userSide === 'w' ? cg.black : cg.white)}${oppElo ? ` (${oppElo})` : ''}</span>
+                </div>
+                ${chipsHtml ? `<div class="vh-bottom-row">${chipsHtml}</div>` : ''}
+              </div>
+              <div class="vh-right">${rightHtml}</div>
+            </div>
+          `;
+        })
+        .join('')
+    : `<div class="review-hint">${
+        _ccSyncState.loading
+          ? `Buscando partidas recientes de <strong>${username}</strong> en Chess.com...`
+          : `Pulsa <strong>🔄 Actualizar partidas</strong> para traer tus partidas recientes de Chess.com.`
+      }</div>`;
+
+  const chesscomTabHtml = `
+    <div class="cc-sync-bar">
+      <button id="btn-sync-chesscom" class="btn-cc-refresh" ${_ccSyncState.loading ? 'disabled' : ''}>
+        ${_ccSyncState.loading ? '⏳ Actualizando...' : '🔄 Actualizar partidas'}
+      </button>
+      <span class="cc-sync-meta">${lastSyncStr}</span>
+    </div>
+    <div class="hist-list">${ccListHtml}</div>
+  `;
+
   containerEl.innerHTML = `
     <div class="stats-profile-bar">
       <div class="stats-profile-left">
         <div class="stats-avatar">♞</div>
         <div>
-          <div class="trainer-h1">${username}</div>
+          <div class="stats-name-row">
+            <span class="trainer-h1">${username}</span>
+            <span class="cc-linked-pill" title="Cuenta pública de Chess.com vinculada">● Chess.com</span>
+          </div>
           <div class="trainer-sub">🔥 Racha ${streak.current || 0}d · Récord ${streak.best || 0}d</div>
         </div>
       </div>
-      <button id="btn-edit-username" class="btn-mini-tag" title="Cambiar tu nombre de usuario">✎ Usuario</button>
+      <button id="btn-edit-username" class="btn-mini-tag" title="Cambiar cuenta vinculada de Chess.com">✎ Cuenta</button>
     </div>
 
     <div class="kpi-grid">
@@ -639,41 +864,62 @@ export function renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteG
       </div>
     </div>
 
-    <div class="mode-toggle-row">
-      <button class="mode-seg ${_statsSubTab === 'history' ? 'active' : ''}" data-stab="history">📜 Historial (${games.length})</button>
-      <button class="mode-seg ${_statsSubTab === 'overview' ? 'active' : ''}" data-stab="overview">📊 Resumen y Puzles</button>
+    <div class="mode-toggle-3">
+      <button class="mode-seg ${_statsSubTab === 'chesscom' ? 'active' : ''}" data-stab="chesscom">🌐 Chess.com</button>
+      <button class="mode-seg ${_statsSubTab === 'history' ? 'active' : ''}" data-stab="history">📜 Analizadas (${games.length})</button>
+      <button class="mode-seg ${_statsSubTab === 'overview' ? 'active' : ''}" data-stab="overview">📊 Resumen</button>
     </div>
 
-    ${_statsSubTab === 'history' ? historyTabHtml : overviewTabHtml}
+    ${_statsSubTab === 'chesscom' ? chesscomTabHtml : _statsSubTab === 'history' ? historyTabHtml : overviewTabHtml}
   `;
 
   document.getElementById('btn-edit-username')?.addEventListener('click', () => {
-    const next = window.prompt('Tu nombre de usuario (Chess.com / Lichess):', username);
+    const next = window.prompt('Tu usuario de Chess.com para vincular tus partidas:', username);
     if (next && next.trim()) {
       store.updatePrefs({ username: next.trim() });
-      renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteGame });
+      _ccSyncState.autoFetchedFor = '';
+      renderStatsDashboard(containerEl, store, { onLoadGame, onAnalyzeGame, onDeleteGame });
     }
+  });
+
+  document.getElementById('btn-sync-chesscom')?.addEventListener('click', () => {
+    syncChesscomNow();
   });
 
   containerEl.querySelectorAll('[data-stab]').forEach((btn) => {
     btn.onclick = () => {
       _statsSubTab = btn.dataset.stab;
-      renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteGame });
+      renderStatsDashboard(containerEl, store, { onLoadGame, onAnalyzeGame, onDeleteGame });
     };
   });
 
   containerEl.querySelectorAll('[data-hfilter]').forEach((btn) => {
     btn.onclick = () => {
       _histFilter = btn.dataset.hfilter;
-      renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteGame });
+      renderStatsDashboard(containerEl, store, { onLoadGame, onAnalyzeGame, onDeleteGame });
     };
   });
 
-  containerEl.querySelectorAll('.vh-card').forEach((item) => {
+  containerEl.querySelectorAll('.vh-card[data-load-id]').forEach((item) => {
     item.onclick = (e) => {
       if (e.target.closest('.hist-del')) return;
       const g = games.find((x) => x.id === item.dataset.loadId);
       if (g && onLoadGame) onLoadGame(g);
+    };
+  });
+
+  containerEl.querySelectorAll('.vh-card[data-cc-idx]').forEach((item) => {
+    item.onclick = (e) => {
+      const idx = parseInt(item.dataset.ccIdx, 10);
+      const cg = ccGames[idx];
+      if (!cg) return;
+      if (e.target.closest('[data-cc-analyze]')) {
+        e.stopPropagation();
+        if (onAnalyzeGame) onAnalyzeGame(cg);
+        else if (onLoadGame) onLoadGame(cg);
+        return;
+      }
+      if (onLoadGame) onLoadGame(cg);
     };
   });
 
@@ -683,6 +929,20 @@ export function renderStatsDashboard(containerEl, store, { onLoadGame, onDeleteG
       if (onDeleteGame) onDeleteGame(btn.dataset.delId);
     };
   });
+}
+
+function formatRelativeSync(iso) {
+  try {
+    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diffSec < 45) return 'Actualizado ahora';
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return `Hace ${mins} min`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `Hace ${hrs} h`;
+    return formatShortDate(iso);
+  } catch {
+    return '';
+  }
 }
 
 function buildAccuracyTrendSvg(games, username) {
