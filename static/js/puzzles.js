@@ -4,7 +4,7 @@
 import { Chess } from '../vendor/chess.mjs';
 import { PUZZLE_CATEGORIES, PUZZLES_LIBRARY } from './puzzles_data.js?v=7';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
-import { sounds } from './sounds.js?v=6';
+import { sounds } from './sounds.js?v=7';
 
 export class PuzzlesController {
   constructor({ board, store, onSendToAnalyzer, onUpdatePlayerLabels }) {

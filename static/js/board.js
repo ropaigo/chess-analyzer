@@ -26,6 +26,8 @@ export class ChessBoardUI {
     this.flashInfo = null; // { square, type: 'ok' | 'err' }
     this.dragState = null;
     this.rightDrag = null;
+    this._sqMap = new Map();
+    this._arrowsKey = '';
 
     this._buildDOM();
     this._bindEvents();
@@ -93,7 +95,19 @@ export class ChessBoardUI {
     this._renderArrows();
   }
 
-  setState(chessInstance, { lastMove = null, badge = null, arrows = null, highlights = null, animate = false, hintSquare = null } = {}) {
+  setState(
+    chessInstance,
+    {
+      lastMove = null,
+      badge = null,
+      arrows = null,
+      highlights = null,
+      animate = false,
+      reverseMove = null,
+      animateDuration = 180,
+      hintSquare = null,
+    } = {}
+  ) {
     this.chess = chessInstance;
     this.lastMove = lastMove;
     this.badge = badge;
@@ -114,7 +128,9 @@ export class ChessBoardUI {
     this.rightDrag = null;
     this.render();
     if (animate && lastMove && lastMove.from && lastMove.to) {
-      this._animateMove(lastMove);
+      this._animateMove(lastMove, animateDuration);
+    } else if (reverseMove && reverseMove.from && reverseMove.to) {
+      this._animateReverseMove(reverseMove, animateDuration);
     }
   }
 
@@ -215,40 +231,103 @@ export class ChessBoardUI {
     setTimeout(() => sqEl.classList.remove(cls), 520);
   }
 
-  _animateMove(move) {
-    this._glidePiece(move.from, move.to);
+  _animateMove(move, durationMs = 180) {
+    this._glidePiece(move.from, move.to, durationMs);
     // Also glide the rook on castling!
     if (move.flags && (move.flags.includes('k') || move.flags.includes('q'))) {
       const rank = move.color === 'w' ? '1' : '8';
-      if (move.flags.includes('k')) this._glidePiece(`h${rank}`, `f${rank}`);
-      else this._glidePiece(`a${rank}`, `d${rank}`);
+      if (move.flags.includes('k')) this._glidePiece(`h${rank}`, `f${rank}`, durationMs);
+      else this._glidePiece(`a${rank}`, `d${rank}`, durationMs);
     }
   }
 
-  _glidePiece(fromSq, toSq) {
-    const fromEl = this.gridEl.querySelector(`.square[data-square="${fromSq}"]`);
-    const toEl = this.gridEl.querySelector(`.square[data-square="${toSq}"]`);
-    const pieceEl = toEl?.querySelector('.piece');
-    if (!fromEl || !toEl || !pieceEl) return;
+  _animateReverseMove(move, durationMs = 180) {
+    // Stepping backward: the moved piece is now back on move.from; glide it from move.to -> move.from
+    this._glidePiece(move.to, move.from, durationMs);
+    if (move.flags && (move.flags.includes('k') || move.flags.includes('q'))) {
+      const rank = move.color === 'w' ? '1' : '8';
+      if (move.flags.includes('k')) this._glidePiece(`f${rank}`, `h${rank}`, durationMs);
+      else this._glidePiece(`d${rank}`, `a${rank}`, durationMs);
+    }
+  }
 
-    const fromRect = fromEl.getBoundingClientRect();
-    const toRect = toEl.getBoundingClientRect();
-    const dx = fromRect.left - toRect.left;
-    const dy = fromRect.top - toRect.top;
+  _squareToGridRC(sq) {
+    const f = FILES.indexOf(sq[0]);
+    const r = RANKS.indexOf(sq[1]);
+    if (f < 0 || r < 0) return null;
+    return {
+      row: this.flipped ? 7 - r : r,
+      col: this.flipped ? 7 - f : f,
+    };
+  }
+
+  _glidePiece(fromSq, toSq, durationMs = 200) {
+    const toEl = this._sqMap.get(toSq) || this.gridEl.querySelector(`.square[data-square="${toSq}"]`);
+    const pieceEl = toEl?.querySelector('.piece');
+    if (!toEl || !pieceEl) return;
+
+    const fromRC = this._squareToGridRC(fromSq);
+    const toRC = this._squareToGridRC(toSq);
+    if (!fromRC || !toRC) return;
+
+    const sqSize = this.gridEl.clientWidth / 8;
+    if (!sqSize || sqSize < 8) return;
+
+    const dx = (fromRC.col - toRC.col) * sqSize;
+    const dy = (fromRC.row - toRC.row) * sqSize;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
 
-    pieceEl.style.transition = 'none';
-    pieceEl.style.transform = `translate(${dx}px, ${dy}px)`;
-    pieceEl.style.zIndex = '12';
-    // Force reflow so browser registers starting transform
-    pieceEl.getBoundingClientRect();
-    requestAnimationFrame(() => {
-      pieceEl.style.transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
-      pieceEl.style.transform = 'translate(0, 0)';
-      setTimeout(() => {
-        pieceEl.style.zIndex = '';
-      }, 320);
-    });
+    const dur = Math.max(60, Math.min(340, durationMs));
+
+    if (pieceEl._activeAnim) {
+      try {
+        pieceEl._activeAnim.cancel();
+      } catch {
+        // ignore
+      }
+      pieceEl._activeAnim = null;
+    }
+
+    // Lift both destination square and piece above neighboring squares during flight
+    toEl.style.zIndex = '15';
+    pieceEl.style.zIndex = '15';
+
+    // Web Animations API: guaranteed to animate newly created DOM elements on frame 0
+    // directly on the GPU compositor thread (zero 1-frame blink, zero CSS transition skip!)
+    if (typeof pieceEl.animate === 'function') {
+      const anim = pieceEl.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: dur,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      );
+      pieceEl._activeAnim = anim;
+      const done = () => {
+        if (pieceEl._activeAnim === anim) {
+          pieceEl._activeAnim = null;
+          pieceEl.style.zIndex = '';
+          toEl.style.zIndex = '';
+        }
+      };
+      anim.onfinish = done;
+      anim.oncancel = done;
+    } else {
+      pieceEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+      requestAnimationFrame(() => {
+        pieceEl.style.transition = `transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        pieceEl.style.transform = 'translate3d(0, 0, 0)';
+        setTimeout(() => {
+          pieceEl.style.transition = '';
+          pieceEl.style.transform = '';
+          pieceEl.style.zIndex = '';
+          toEl.style.zIndex = '';
+        }, dur + 30);
+      });
+    }
   }
 
   clearUserAnnotations() {
@@ -263,7 +342,9 @@ export class ChessBoardUI {
     const board = this.chess.board();
     const inCheck = this.chess.inCheck();
     const turn = this.chess.turn();
+    const legalSet = this.legalTargets.length > 0 ? new Set(this.legalTargets.map((m) => m.to)) : null;
 
+    this._sqMap.clear();
     const children = this.gridEl.children;
     let idx = 0;
     for (let row = 0; row < 8; row++) {
@@ -275,66 +356,71 @@ export class ChessBoardUI {
         const isLight = (boardR + boardF) % 2 === 0;
         const piece = board[boardR][boardF];
 
-        sqEl.dataset.square = sqName;
-        sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
-        sqEl.style.boxShadow = '';
+        this._sqMap.set(sqName, sqEl);
+        if (sqEl.dataset.square !== sqName) {
+          sqEl.dataset.square = sqName;
+        }
 
         const userHighlightColor = this.userHighlights.get(sqName);
         const autoHighlightColor = this.autoHighlights.get(sqName);
-        if (userHighlightColor) {
-          sqEl.style.boxShadow = `inset 0 0 0 100px ${userHighlightColor}`;
-        } else if (autoHighlightColor) {
-          sqEl.style.boxShadow = `inset 0 0 0 100px ${autoHighlightColor}`;
+        const nextShadow = userHighlightColor
+          ? `inset 0 0 0 100px ${userHighlightColor}`
+          : autoHighlightColor
+          ? `inset 0 0 0 100px ${autoHighlightColor}`
+          : '';
+        if (sqEl._boxShadow !== nextShadow) {
+          sqEl.style.boxShadow = nextShadow;
+          sqEl._boxShadow = nextShadow;
         }
 
+        let cls = isLight ? 'square light' : 'square dark';
         if (this.lastMove && (this.lastMove.from === sqName || this.lastMove.to === sqName) && !autoHighlightColor) {
-          sqEl.classList.add('last-move');
+          cls += ' last-move';
         }
-        if (this.selectedSquare === sqName) {
-          sqEl.classList.add('selected');
+        if (this.selectedSquare === sqName) cls += ' selected';
+        if (this.hintSquare === sqName) cls += ' hint-glow';
+        if (inCheck && piece && piece.type === 'k' && piece.color === turn) cls += ' in-check';
+        if (legalSet && legalSet.has(sqName)) {
+          cls += piece ? ' legal-capture' : ' legal-move';
         }
-        if (this.hintSquare === sqName) {
-          sqEl.classList.add('hint-glow');
-        }
-        if (inCheck && piece && piece.type === 'k' && piece.color === turn) {
-          sqEl.classList.add('in-check');
-        }
-
-        const isLegalTarget = this.legalTargets.some((m) => m.to === sqName);
-        if (isLegalTarget) {
-          sqEl.classList.add(piece ? 'legal-capture' : 'legal-move');
+        if (sqEl._className !== cls) {
+          sqEl.className = cls;
+          sqEl._className = cls;
         }
 
-        let html = '';
+        const rankCoord = col === 0 ? RANKS[boardR] : '';
+        const fileCoord = row === 7 ? FILES[boardF] : '';
+        const pieceKey = piece ? piece.color + piece.type.toUpperCase() : '';
+        const badgeKey = this.badge && this.badge.square === sqName ? `${this.badge.id}:${this.badge.label}` : '';
+        const renderKey = `${pieceKey}|${badgeKey}|${rankCoord}|${fileCoord}`;
 
-        // Coordinates on left edge and bottom edge
-        if (col === 0) {
-          html += `<span class="coord coord-rank">${RANKS[boardR]}</span>`;
+        if (sqEl._renderKey !== renderKey) {
+          sqEl._renderKey = renderKey;
+          let html = '';
+          if (rankCoord) {
+            html += `<span class="coord coord-rank">${rankCoord}</span>`;
+          }
+          if (fileCoord) {
+            html += `<span class="coord coord-file">${fileCoord}</span>`;
+          }
+          if (pieceKey) {
+            html += `<div class="piece" data-piece="${pieceKey}">${PIECE_SVG[pieceKey] || ''}</div>`;
+          }
+          if (badgeKey) {
+            const specialCls =
+              this.badge.id === 'brilliant'
+                ? ' badge-epic-brilliant'
+                : this.badge.id === 'tricky'
+                ? ' badge-epic-tricky'
+                : this.badge.id === 'great'
+                ? ' badge-epic-great'
+                : this.badge.id === 'blunder'
+                ? ' badge-epic-blunder'
+                : '';
+            html += `<div class="move-badge-svg${specialCls}" title="${this.badge.label}">${getClassificationIconSvg(this.badge.id, 24)}</div>`;
+          }
+          sqEl.innerHTML = html;
         }
-        if (row === 7) {
-          html += `<span class="coord coord-file">${FILES[boardF]}</span>`;
-        }
-
-        if (piece) {
-          const key = piece.color + piece.type.toUpperCase();
-          html += `<div class="piece" data-piece="${key}">${PIECE_SVG[key] || ''}</div>`;
-        }
-
-        if (this.badge && this.badge.square === sqName) {
-          const specialCls =
-            this.badge.id === 'brilliant'
-              ? ' badge-epic-brilliant'
-              : this.badge.id === 'tricky'
-              ? ' badge-epic-tricky'
-              : this.badge.id === 'great'
-              ? ' badge-epic-great'
-              : this.badge.id === 'blunder'
-              ? ' badge-epic-blunder'
-              : '';
-          html += `<div class="move-badge-svg${specialCls}" title="${this.badge.label}">${getClassificationIconSvg(this.badge.id, 24)}</div>`;
-        }
-
-        sqEl.innerHTML = html;
       }
     }
 
@@ -342,8 +428,6 @@ export class ChessBoardUI {
   }
 
   _renderArrows() {
-    this.arrowSvg.innerHTML = '';
-
     const allArrows = [
       ...(this.arrows || []),
       ...this.userArrows,
@@ -358,6 +442,16 @@ export class ChessBoardUI {
         width: 17,
       });
     }
+
+    const arrowsKey =
+      (this.flipped ? 'F:' : 'N:') +
+      allArrows
+        .map((a) => `${a.from}${a.to}${a.color || ''}${a.opacity ?? ''}${a.width || ''}${a.animated ? '1' : '0'}`)
+        .join('|');
+    if (this._arrowsKey === arrowsKey) return;
+    this._arrowsKey = arrowsKey;
+
+    this.arrowSvg.innerHTML = '';
 
     if (allArrows.length === 0) return;
 
@@ -504,7 +598,7 @@ export class ChessBoardUI {
 
       // If clicking a legal destination for currently selected square, execute move
       if (this.selectedSquare && this.legalTargets.some((m) => m.to === sq)) {
-        this._tryMove(this.selectedSquare, sq);
+        this._tryMove(this.selectedSquare, sq, false);
         return;
       }
 
@@ -514,21 +608,31 @@ export class ChessBoardUI {
         this.legalTargets = this.chess.moves({ square: sq, verbose: true });
         this.render();
 
-        // Start drag
+        // Start GPU-composited drag
         const pieceKey = piece.color + piece.type.toUpperCase();
         const ghost = document.createElement('div');
         ghost.className = 'drag-ghost';
         ghost.innerHTML = PIECE_SVG[pieceKey] || '';
         const rect = sqEl.getBoundingClientRect();
+        const halfW = rect.width / 2;
+        const halfH = rect.height / 2;
         ghost.style.width = `${rect.width}px`;
         ghost.style.height = `${rect.height}px`;
-        ghost.style.left = `${e.clientX - rect.width / 2}px`;
-        ghost.style.top = `${e.clientY - rect.height / 2}px`;
+        ghost.style.left = '0px';
+        ghost.style.top = '0px';
+        ghost.style.willChange = 'transform';
+        ghost.style.transform = `translate3d(${e.clientX - halfW}px, ${e.clientY - halfH}px, 0)`;
+        ghost.style.display = 'none';
         document.body.appendChild(ghost);
+
+        const originPieceEl = sqEl.querySelector('.piece');
 
         this.dragState = {
           from: sq,
           ghost,
+          originPieceEl,
+          halfW,
+          halfH,
           startX: e.clientX,
           startY: e.clientY,
           moved: false,
@@ -553,11 +657,16 @@ export class ChessBoardUI {
       if (!this.dragState) return;
       const dx = Math.abs(e.clientX - this.dragState.startX);
       const dy = Math.abs(e.clientY - this.dragState.startY);
-      if (dx > 4 || dy > 4) this.dragState.moved = true;
-      const w = parseFloat(this.dragState.ghost.style.width) || 60;
-      const h = parseFloat(this.dragState.ghost.style.height) || 60;
-      this.dragState.ghost.style.left = `${e.clientX - w / 2}px`;
-      this.dragState.ghost.style.top = `${e.clientY - h / 2}px`;
+      if (!this.dragState.moved && (dx > 4 || dy > 4)) {
+        this.dragState.moved = true;
+        this.dragState.ghost.style.display = 'flex';
+        if (this.dragState.originPieceEl) {
+          this.dragState.originPieceEl.style.opacity = '0.22';
+        }
+      }
+      if (this.dragState.moved) {
+        this.dragState.ghost.style.transform = `translate3d(${e.clientX - this.dragState.halfW}px, ${e.clientY - this.dragState.halfH}px, 0)`;
+      }
     });
 
     window.addEventListener('pointerup', (e) => {
@@ -589,8 +698,9 @@ export class ChessBoardUI {
       }
 
       if (!this.dragState) return;
-      const { from, ghost, moved } = this.dragState;
+      const { from, ghost, originPieceEl, moved } = this.dragState;
       ghost.remove();
+      if (originPieceEl) originPieceEl.style.opacity = '';
       this.dragState = null;
 
       if (!moved) return; // keep selected for click-to-move
@@ -599,12 +709,12 @@ export class ChessBoardUI {
       const sqEl = elUnder?.closest?.('.square');
       const to = sqEl?.dataset?.square;
       if (to && to !== from && this.legalTargets.some((m) => m.to === to)) {
-        this._tryMove(from, to);
+        this._tryMove(from, to, true);
       }
     });
   }
 
-  _tryMove(from, to) {
+  _tryMove(from, to, viaDrag = false) {
     const matching = this.legalTargets.filter((m) => m.from === from && m.to === to);
     if (matching.length === 0) return;
 
@@ -613,12 +723,12 @@ export class ChessBoardUI {
       this._showPromotionPicker(this.chess.turn(), (promo) => {
         this.selectedSquare = null;
         this.legalTargets = [];
-        if (this.onUserMove) this.onUserMove({ from, to, promotion: promo });
+        if (this.onUserMove) this.onUserMove({ from, to, promotion: promo, viaDrag });
       });
     } else {
       this.selectedSquare = null;
       this.legalTargets = [];
-      if (this.onUserMove) this.onUserMove({ from, to });
+      if (this.onUserMove) this.onUserMove({ from, to, viaDrag });
     }
   }
 

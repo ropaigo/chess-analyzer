@@ -10,12 +10,12 @@ import {
   pvToSan,
   summarizeGame,
 } from './classifier.js?v=12';
-import { ChessBoardUI } from './board.js?v=6';
-import { EvalGraph } from './graph.js?v=3';
+import { ChessBoardUI } from './board.js?v=9';
+import { EvalGraph } from './graph.js?v=4';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js?v=2';
-import { sounds } from './sounds.js?v=6';
-import { TrainerController } from './trainer.js?v=11';
-import { PuzzlesController } from './puzzles.js?v=9';
+import { sounds } from './sounds.js?v=7';
+import { TrainerController } from './trainer.js?v=12';
+import { PuzzlesController } from './puzzles.js?v=10';
 import { MemoryStore, getUserGamePerspective, renderStatsDashboard } from './storage.js?v=13';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -1093,7 +1093,7 @@ class ChessAnalyzerApp {
       .join('\n');
   }
 
-  handleBoardMove({ from, to, promotion }) {
+  handleBoardMove({ from, to, promotion, viaDrag = false }) {
     if (this.seqAnim) this.stopSequenceAnimation(true);
     this._stopKeyJump();
     if (this.globalBot.enabled && this.globalBot.thinking) return;
@@ -1112,7 +1112,7 @@ class ChessAnalyzerApp {
 
     // If user played the exact next move already in the loaded game, just step forward!
     if (this.currentPly < this.moves.length && this.moves[this.currentPly].uci === uciPlayed) {
-      this.goToPly(this.currentPly + 1);
+      this.goToPly(this.currentPly + 1, { animate: !viaDrag });
       return;
     }
 
@@ -1152,11 +1152,11 @@ class ChessAnalyzerApp {
     sounds.playMove(enriched);
     this._persistLastGame();
     if (this.globalBot.enabled) {
-      this.renderAll();
+      this.renderAll({ animateMove: !viaDrag });
       this._evaluateUserMoveVsBotAndReply(this.currentPly);
     } else {
       this.liveAnalyzingPly = this.currentPly;
-      this.renderAll();
+      this.renderAll({ animateMove: !viaDrag });
       this.analyzeCurrentPosition(true, { ensurePrevEval: true });
     }
   }
@@ -1209,7 +1209,7 @@ class ChessAnalyzerApp {
     this.analyzeCurrentPosition(false);
   }
 
-  goToPly(ply) {
+  goToPly(ply, { animate = true } = {}) {
     if (this.seqAnim) this.stopSequenceAnimation(false);
     this._stopKeyJump();
     this.lineComparison = null;
@@ -1218,8 +1218,20 @@ class ChessAnalyzerApp {
     if (target === this.currentPly) return;
     this.currentPly = target;
     this.hoveredLineIdx = null;
-    if (target > 0) sounds.playMove(this.moves[target - 1]);
-    this.renderAll({ animateMove: target === prevPly + 1, triggerVfx: true });
+    const isForwardOne = animate && target === prevPly + 1;
+    const isBackwardOne = animate && target === prevPly - 1;
+    const reverseMove = isBackwardOne ? this.moves[prevPly - 1] : null;
+    if (target > 0) {
+      sounds.playMove(this.moves[target - 1]);
+    } else if (reverseMove) {
+      sounds.playMove(reverseMove);
+    }
+    this.renderAll({
+      animateMove: isForwardOne,
+      reverseMove,
+      animateDuration: 205,
+      triggerVfx: true,
+    });
     if (!this.isAnalyzingGame) {
       if (this._navTimer) clearTimeout(this._navTimer);
       this._navTimer = setTimeout(() => {
@@ -1508,7 +1520,13 @@ class ChessAnalyzerApp {
     }
   }
 
-  renderAll({ animateMove = false, triggerVfx = false } = {}) {
+  renderAll({
+    animateMove = false,
+    reverseMove = null,
+    animateDuration = 180,
+    triggerVfx = false,
+    fastStep = false,
+  } = {}) {
     const fen = this.fens[this.currentPly];
     const chess = new Chess(fen);
     // Instantly recognize checkmate/stalemate on the board in 0ms (never show 0.0 on a mate!)
@@ -1517,6 +1535,29 @@ class ChessAnalyzerApp {
     }
     const lastMove = this.currentPly > 0 ? this.moves[this.currentPly - 1] : null;
     const cls = this.currentPly > 0 ? this.classifications[this.currentPly] : null;
+
+    // Fast intermediate step during smooth multi-move glide: skip heavy Coach/PV/Visual rebuilds for locked 60fps!
+    if (fastStep) {
+      this._visualAnnotations = null;
+      this.board.setState(chess, {
+        lastMove,
+        badge: null,
+        arrows: [],
+        highlights: [],
+        animate: animateMove,
+        reverseMove,
+        animateDuration,
+      });
+      this._renderEvalBar(this.evals[this.currentPly]);
+      this._renderMoveList();
+      this._renderKeyMoveBar();
+      this.graph.update({
+        evals: this.evals,
+        classifications: this.classifications,
+        currentPly: this.currentPly,
+      });
+      return;
+    }
 
     const badge =
       lastMove && cls
@@ -1542,7 +1583,14 @@ class ChessAnalyzerApp {
       this._visualAnnotations = null;
     }
 
-    this.board.setState(chess, { lastMove, badge, highlights, animate: animateMove });
+    this.board.setState(chess, {
+      lastMove,
+      badge,
+      highlights,
+      animate: animateMove,
+      reverseMove,
+      animateDuration,
+    });
     this._renderBoardArrows();
 
     if (triggerVfx && this.visualMode && lastMove && cls && !this.seqAnim) {
@@ -1985,8 +2033,10 @@ class ChessAnalyzerApp {
       }
     }
     const frame = a.frames[a.step];
+    const reverseMove = clamped === prevStep - 1 ? a.frames[prevStep]?.move : null;
     if (frame?.move) sounds.playMove(frame.move);
-    this._renderSequenceFrame(clamped === prevStep + 1);
+    else if (reverseMove) sounds.playMove(reverseMove);
+    this._renderSequenceFrame(clamped === prevStep + 1, reverseMove);
     if (keepPlaying && a.step < a.frames.length - 1) {
       this._scheduleNextSeqStep();
     } else if (keepPlaying) {
@@ -2005,7 +2055,7 @@ class ChessAnalyzerApp {
     } else {
       if (a.step >= a.frames.length - 1) {
         a.step = 0;
-        this._renderSequenceFrame(false);
+        this._renderSequenceFrame(false, null);
       }
       a.playing = true;
       this._renderCoachCard();
@@ -2013,7 +2063,7 @@ class ChessAnalyzerApp {
     }
   }
 
-  _renderSequenceFrame(animate = false) {
+  _renderSequenceFrame(animate = false, reverseMove = null) {
     const a = this.seqAnim;
     if (!a) return;
     const frame = a.frames[a.step];
@@ -2034,6 +2084,8 @@ class ChessAnalyzerApp {
       badge: null,
       arrows,
       animate,
+      reverseMove,
+      animateDuration: 220,
     });
     this._renderCoachCard();
   }
@@ -2190,10 +2242,39 @@ class ChessAnalyzerApp {
 
   _renderMoveList() {
     if (this.moves.length === 0) {
-      this.el.moveList.innerHTML = `<div class="moves-empty">Sin jugadas todavía. Mueve una pieza o importa una partida.</div>`;
+      if (this._moveListSig !== 'empty') {
+        this._moveListSig = 'empty';
+        this._activeMoveCell = null;
+        this.el.moveList.innerHTML = `<div class="moves-empty">Sin jugadas todavía. Mueve una pieza o importa una partida.</div>`;
+      }
       return;
     }
 
+    // Build compact structural signature so stepping < / > NEVER rebuilds 80+ move buttons!
+    let clsSig = '';
+    for (let p = 1; p <= this.moves.length; p++) {
+      const c = this.classifications[p];
+      if (c) clsSig += `${p}:${c.classification[0]}`;
+    }
+    const sig = `${this.startFen}|${this.moves.length}|${this.moves[0]?.uci || ''}|${this.moves[this.moves.length - 1]?.uci || ''}|${clsSig}`;
+
+    if (sig === this._moveListSig) {
+      if (this._activeMoveCell) {
+        this._activeMoveCell.classList.remove('active');
+        this._activeMoveCell = null;
+      }
+      if (this.currentPly > 0) {
+        const nextCell = this.el.moveList.querySelector(`.move-cell[data-ply="${this.currentPly}"]`);
+        if (nextCell) {
+          nextCell.classList.add('active');
+          this._activeMoveCell = nextCell;
+          nextCell.scrollIntoView({ block: 'nearest' });
+        }
+      }
+      return;
+    }
+
+    this._moveListSig = sig;
     let rowsHtml = '';
     for (let i = 0; i < this.moves.length; i += 2) {
       const moveNum = Math.floor(i / 2) + 1;
@@ -2218,6 +2299,7 @@ class ChessAnalyzerApp {
     });
 
     const active = this.el.moveList.querySelector('.move-cell.active');
+    this._activeMoveCell = active || null;
     if (active) active.scrollIntoView({ block: 'nearest' });
   }
 
@@ -2238,10 +2320,17 @@ class ChessAnalyzerApp {
   _renderGameSummary() {
     const analyzed = this.classifications.filter(Boolean);
     if (analyzed.length === 0) {
+      this._summarySig = 'empty';
       this.el.summaryBox.classList.add('hidden');
       this.el.reviewEmptyHint?.classList.remove('hidden');
       return;
     }
+
+    const username = this.store.state.prefs?.username || 'Ropaigoo';
+    const histCount = this.store.state.gamesHistory?.length || 0;
+    const sumSig = `${analyzed.length}|${analyzed[analyzed.length - 1]?.classification || ''}|${this.players.white}|${this.players.black}|${this.players.result}|${username}|${histCount}`;
+    if (sumSig === this._summarySig) return;
+    this._summarySig = sumSig;
 
     const s = summarizeGame(analyzed);
     this.el.summaryBox.classList.remove('hidden');
@@ -2264,7 +2353,6 @@ class ChessAnalyzerApp {
       })
       .join('');
 
-    const username = this.store.state.prefs?.username || 'Ropaigoo';
     const persp = getUserGamePerspective(
       {
         white: this.players.white,
@@ -2301,8 +2389,6 @@ class ChessAnalyzerApp {
         </div>
       `;
     }
-
-    const histCount = this.store.state.gamesHistory?.length || 0;
 
     this.el.summaryBox.innerHTML = `
       ${outcomeStripHtml}
@@ -2393,7 +2479,7 @@ class ChessAnalyzerApp {
     }
   }
 
-  animateToPly(targetPly) {
+  animateToPly(targetPly, { instantWrap = false } = {}) {
     this._stopKeyJump();
     if (this.seqAnim) this.stopSequenceAnimation(false);
     this.stopAutoPlay();
@@ -2402,64 +2488,86 @@ class ChessAnalyzerApp {
     const target = Math.max(0, Math.min(this.moves.length, targetPly));
     if (target === this.currentPly) return;
 
-    // Going backwards or wrapping far back: jump directly if > 6 plies away
-    if (target < this.currentPly) {
-      if (this.currentPly - target > 6) {
-        this.goToPly(target);
-        return;
-      }
-      const stepBack = () => {
-        if (this.currentPly <= target) {
-          this._keyJumpTimer = null;
-          if (!this.isAnalyzingGame) this.analyzeCurrentPosition(false);
-          return;
-        }
-        this.currentPly -= 1;
-        if (this.currentPly > 0) sounds.playMove(this.moves[this.currentPly - 1]);
-        this.renderAll({ animateMove: false, triggerVfx: this.currentPly === target });
-        if (this.currentPly > target) {
-          this._keyJumpTimer = setTimeout(stepBack, 220);
-        } else {
-          this._keyJumpTimer = null;
-          if (!this.isAnalyzingGame) this.analyzeCurrentPosition(false);
-        }
-      };
-      stepBack();
+    const dist = Math.abs(target - this.currentPly);
+    if (instantWrap && dist > 12) {
+      this.goToPly(target, { animate: false });
       return;
     }
 
-    // Going forward: if more than 10 plies away, start 6 plies before target so the glide stays snappy
-    if (target - this.currentPly > 10) {
-      this.currentPly = target - 6;
-      this.renderAll({ animateMove: false });
-    }
+    // Chess.com-style accelerated curve: starts calm & readable, accelerates smoothly up to a
+    // readable speed cap when far away, then eases gently into the key move!
+    const goingForward = target > this.currentPly;
+    const minStepMs = dist <= 5 ? 175 : dist <= 12 ? 140 : 115; // readable top speed cap
+    let stepIdx = 0;
 
-    const stepForward = () => {
-      if (this.currentPly >= target) {
+    const getStepTiming = (idx, remaining) => {
+      if (dist === 1) return { glideMs: 220, nextDelayMs: 0 };
+      if (remaining === 0) return { glideMs: 220, nextDelayMs: 0 };
+      // Smooth acceleration from 260ms down to minStepMs
+      const accelDelay = Math.max(minStepMs, 260 - idx * 20);
+      // Gentle braking on the move right before the key move
+      const nextDelayMs = remaining === 1 ? Math.max(accelDelay, 185) : accelDelay;
+      const glideMs = Math.max(95, Math.round(nextDelayMs * 0.88));
+      return { glideMs, nextDelayMs };
+    };
+
+    const tick = () => {
+      if (goingForward ? this.currentPly >= target : this.currentPly <= target) {
         this._keyJumpTimer = null;
         if (!this.isAnalyzingGame) this.analyzeCurrentPosition(false);
         return;
       }
-      this.currentPly += 1;
-      sounds.playMove(this.moves[this.currentPly - 1]);
-      this.renderAll({ animateMove: true, triggerVfx: this.currentPly === target });
-      if (this.currentPly < target) {
-        this._keyJumpTimer = setTimeout(stepForward, 340);
+
+      const remaining = Math.abs(target - this.currentPly) - 1;
+      const { glideMs, nextDelayMs } = getStepTiming(stepIdx, remaining);
+      stepIdx += 1;
+
+      if (goingForward) {
+        this.currentPly += 1;
+        const mv = this.moves[this.currentPly - 1];
+        const isFinal = this.currentPly === target;
+        if (mv) sounds.playMove(mv);
+        this.renderAll({
+          animateMove: true,
+          animateDuration: glideMs,
+          triggerVfx: isFinal,
+          fastStep: !isFinal,
+        });
+      } else {
+        const revMove = this.moves[this.currentPly - 1];
+        this.currentPly -= 1;
+        const isFinal = this.currentPly === target;
+        if (this.currentPly > 0) sounds.playMove(this.moves[this.currentPly - 1]);
+        else if (revMove) sounds.playMove(revMove);
+        this.renderAll({
+          animateMove: false,
+          reverseMove: revMove,
+          animateDuration: glideMs,
+          triggerVfx: isFinal,
+          fastStep: !isFinal,
+        });
+      }
+
+      if (this.currentPly !== target) {
+        this._keyJumpTimer = setTimeout(tick, nextDelayMs);
       } else {
         this._keyJumpTimer = null;
         if (!this.isAnalyzingGame) this.analyzeCurrentPosition(false);
       }
     };
 
-    stepForward();
+    tick();
   }
 
   goToNextKeyMove() {
     const keyPlies = this._getKeyMovePlies();
     if (keyPlies.length === 0) return;
     const nextPly = keyPlies.find((p) => p > this.currentPly);
-    const target = nextPly !== undefined ? nextPly : keyPlies[0];
-    this.animateToPly(target);
+    if (nextPly !== undefined) {
+      this.animateToPly(nextPly);
+    } else {
+      this.animateToPly(keyPlies[0], { instantWrap: true });
+    }
   }
 
   goToPrevKeyMove() {
@@ -2472,8 +2580,11 @@ class ChessAnalyzerApp {
         break;
       }
     }
-    const target = prevPly !== null ? prevPly : keyPlies[keyPlies.length - 1];
-    this.animateToPly(target);
+    if (prevPly !== null) {
+      this.animateToPly(prevPly);
+    } else {
+      this.animateToPly(keyPlies[keyPlies.length - 1], { instantWrap: true });
+    }
   }
 
   // --- Remote Importers (Local server.py proxy + direct CORS fallback for GitHub Pages / static hosts) ---

@@ -11,6 +11,8 @@ export class EvalGraph {
     this.classifications = [];
     this.moves = [];
     this.currentPly = 0;
+    this._dataSig = '';
+    this._cursorLine = null;
     this.render();
   }
 
@@ -19,6 +21,34 @@ export class EvalGraph {
     if (classifications !== undefined) this.classifications = classifications;
     if (moves !== undefined) this.moves = moves;
     if (currentPly !== undefined) this.currentPly = currentPly;
+
+    // Fast-path: if only currentPly changed and SVG already exists, just slide the cursor line!
+    let evCount = 0;
+    let evSum = 0;
+    for (let i = 0; i < this.evals.length; i++) {
+      const ev = this.evals[i];
+      if (ev) {
+        evCount++;
+        evSum += (ev.lines?.[0]?.cpWhite ?? 0) * (i + 1);
+      }
+    }
+    let clsCount = 0;
+    for (let i = 0; i < this.classifications.length; i++) {
+      if (this.classifications[i]) clsCount++;
+    }
+    const sig = `${this.evals.length}|${evCount}|${Math.round(evSum)}|${clsCount}|${this.moves.length}`;
+    if (sig === this._dataSig && this._cursorLine && this._cursorLine.isConnected) {
+      const W = 420;
+      const padX = 4;
+      const plotW = W - padX * 2;
+      const totalPoints = Math.max(2, this.evals.length);
+      const curX = (padX + (this.currentPly / Math.max(1, totalPoints - 1)) * plotW).toFixed(1);
+      this._cursorLine.setAttribute('x1', curX);
+      this._cursorLine.setAttribute('x2', curX);
+      return;
+    }
+
+    this._dataSig = sig;
     this.render();
   }
 
@@ -35,6 +65,7 @@ export class EvalGraph {
     const hasData = this.evals.some((e) => e !== null && e !== undefined);
 
     if (!hasData) {
+      this._cursorLine = null;
       this.container.innerHTML = `
         <div class="graph-empty">
           Pulsa <strong>Analizar partida</strong> para ver la gráfica de evolución.
@@ -97,11 +128,12 @@ export class EvalGraph {
         <path d="${whiteAreaPath}" fill="#f3f3f1" />
         <line x1="${padX}" y1="${midY.toFixed(1)}" x2="${W - padX}" y2="${midY.toFixed(1)}" stroke="rgba(120,120,118,0.65)" stroke-width="1.2" />
         ${dots}
-        <line x1="${curX.toFixed(1)}" y1="2" x2="${curX.toFixed(1)}" y2="${H - 2}" stroke="#22c55e" stroke-width="2" />
+        <line class="eval-cursor-line" x1="${curX.toFixed(1)}" y1="2" x2="${curX.toFixed(1)}" y2="${H - 2}" stroke="#22c55e" stroke-width="2" />
       </svg>
     `;
 
     const svg = this.container.querySelector('svg');
+    this._cursorLine = svg ? svg.querySelector('.eval-cursor-line') : null;
     if (svg) {
       svg.onclick = (e) => {
         const rect = svg.getBoundingClientRect();
