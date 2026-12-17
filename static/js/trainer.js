@@ -7,7 +7,7 @@ import { COURSES_LIBRARY } from './courses_data.js?v=5';
 import { GENERATIVE_MODULES } from './generators.js';
 import { COACH_AVATAR_SVG, getClassificationIconSvg } from './icons.js';
 import { uciToSan } from './classifier.js';
-import { sounds } from './sounds.js';
+import { sounds } from './sounds.js?v=5';
 
 const STORAGE_KEY = 'sf19_trainer_progress_v2';
 
